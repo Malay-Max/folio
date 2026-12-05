@@ -27,17 +27,17 @@ export async function GET(req: NextRequest) {
 
   const subUnitIds = req.nextUrl.searchParams.get("subUnitIds") || "";
   const unitIds = req.nextUrl.searchParams.get("unitIds") || "";
-  const limit = req.nextUrl.searchParams.get("limit") || "20";
+  const limit = req.nextUrl.searchParams.get("limit");
   const shuffle = req.nextUrl.searchParams.get("shuffle") ?? "true";
 
   const upstreamParams = new URLSearchParams();
   if (subUnitIds) upstreamParams.set("subUnitIds", subUnitIds);
   if (unitIds) upstreamParams.set("unitIds", unitIds);
-  if (limit) upstreamParams.set("limit", limit);
+  upstreamParams.set("limit", limit || "500");
   upstreamParams.set("shuffle", shuffle);
 
   try {
-    const res = await fetch(
+    let res = await fetch(
       `${cfg.apiUrl}/api/embed/quiz?${upstreamParams.toString()}`,
       {
         headers: {
@@ -47,6 +47,20 @@ export async function GET(req: NextRequest) {
         cache: "no-store",
       }
     );
+
+    if (!limit && res.status === 400) {
+      upstreamParams.delete("limit");
+      res = await fetch(
+        `${cfg.apiUrl}/api/embed/quiz?${upstreamParams.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${cfg.token}`,
+            Accept: "application/json",
+          },
+          cache: "no-store",
+        }
+      );
+    }
 
     if (!res.ok) {
       const errText = await res.text().catch(() => "");

@@ -461,7 +461,7 @@ export function NoteReaderClient({
             if (subUnitIds.length === 0 && unitIds.length === 0) return null;
             const rawLimit = Number(note.frontmatter.mockexam_limit);
             const limit =
-              Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 20;
+              Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
             return (
               <EmbeddedNoteQuiz
                 subUnitIds={subUnitIds}

@@ -120,7 +120,7 @@ function formatScore(value: number): string {
 export function EmbeddedNoteQuiz({
   subUnitIds,
   unitIds,
-  limit = 20,
+  limit,
 }: EmbeddedNoteQuizProps) {
   const [mode, setMode] = useState<QuizViewMode>("collapsed");
   const [questions, setQuestions] = useState<NormalizedQuestion[]>([]);
@@ -152,7 +152,9 @@ export function EmbeddedNoteQuiz({
         if (unitIds.length > 0) {
           params.set("unitIds", unitIds.join(","));
         }
-        params.set("limit", String(limit));
+        if (limit !== undefined) {
+          params.set("limit", String(limit));
+        }
         params.set("shuffle", targetMode === "quiz" ? "true" : "false");
 
         const res = await fetch(`/api/mockexam/quiz?${params.toString()}`, {
@@ -365,7 +367,10 @@ export function EmbeddedNoteQuiz({
                 Linked Practice Quiz
               </h2>
               <p className="text-xs text-on-surface-variant font-ui-label-sm">
-                {topicCount} linked MockExam {topicCount === 1 ? "topic" : "topics"} • Up to {limit} questions
+                {topicCount} linked MockExam {topicCount === 1 ? "topic" : "topics"} •{" "}
+                {limit !== undefined
+                  ? `Up to ${limit} questions`
+                  : "All available questions"}
               </p>
             </div>
           </div>
