@@ -1,0 +1,38 @@
+# Dependencies & Build Outputs
+node_modules/
+.next/
+out/
+dist/
+build/
+tsconfig.tsbuildinfo
+next-env.d.ts
+
+# Secrets & Environment Files (Never commit real credentials)
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+id_ed25519*
+id_rsa*
+
+# Runtime Data, SQLite DB & Cloned Vaults
+data/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+
+# Logs, Tests & OS Artifacts
+*.log
+npm-debug.log*
+coverage/
+.vitest/
+.DS_Store
+Thumbs.db
+
+# Design mockup reference snapshots (kept locally, excluded from repo)
+gitfolio_*/
+gitfolio_prd_specification.md
+

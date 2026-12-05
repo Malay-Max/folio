@@ -1,0 +1,479 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@import "katex/dist/katex.min.css";
+@import "material-symbols/outlined.css";
+
+:root,
+[data-theme="light"] {
+  --gf-surface: 248 249 255;
+  --gf-surface-dim: 203 219 245;
+  --gf-surface-container-lowest: 255 255 255;
+  --gf-surface-container-low: 239 244 255;
+  --gf-surface-container: 229 238 255;
+  --gf-surface-container-high: 220 233 255;
+  --gf-surface-container-highest: 211 228 254;
+  --gf-on-surface: 11 28 48;
+  --gf-on-surface-variant: 70 69 85;
+  --gf-primary: 53 37 205;
+  --gf-primary-container: 79 70 229;
+  --gf-on-primary: 255 255 255;
+  --gf-primary-fixed: 226 223 255;
+  --gf-primary-fixed-dim: 195 192 255;
+  --gf-on-primary-fixed: 15 0 105;
+  --gf-on-primary-fixed-variant: 51 35 204;
+  --gf-secondary: 0 99 152;
+  --gf-on-secondary: 255 255 255;
+  --gf-secondary-fixed: 204 229 255;
+  --gf-secondary-fixed-dim: 147 204 255;
+  --gf-on-secondary-fixed: 0 29 49;
+  --gf-tertiary: 92 0 202;
+  --gf-on-tertiary: 255 255 255;
+  --gf-tertiary-fixed: 234 221 255;
+  --gf-on-tertiary-fixed: 37 0 90;
+  --gf-on-tertiary-fixed-variant: 90 0 198;
+  --gf-outline: 119 117 135;
+  --gf-outline-variant: 199 196 216;
+  --gf-error: 186 26 26;
+  --gf-on-error: 255 255 255;
+  --gf-error-container: 255 218 214;
+  --gf-on-error-container: 147 0 10;
+  --gf-inverse-surface: 33 49 69;
+  --gf-inverse-on-surface: 234 241 255;
+}
+
+[data-theme="dark"] {
+  --gf-surface: 11 17 32;
+  --gf-surface-dim: 15 23 42;
+  --gf-surface-container-lowest: 17 24 39;
+  --gf-surface-container-low: 23 32 51;
+  --gf-surface-container: 30 41 59;
+  --gf-surface-container-high: 39 52 73;
+  --gf-surface-container-highest: 51 65 85;
+  --gf-on-surface: 241 245 249;
+  --gf-on-surface-variant: 148 163 184;
+  --gf-primary: 129 140 248;
+  --gf-primary-container: 99 102 241;
+  --gf-on-primary: 15 23 42;
+  --gf-primary-fixed: 49 46 129;
+  --gf-primary-fixed-dim: 67 56 202;
+  --gf-on-primary-fixed: 224 231 255;
+  --gf-on-primary-fixed-variant: 199 210 254;
+  --gf-secondary: 56 189 248;
+  --gf-on-secondary: 12 74 110;
+  --gf-secondary-fixed: 12 74 110;
+  --gf-secondary-fixed-dim: 14 116 144;
+  --gf-on-secondary-fixed: 224 242 254;
+  --gf-tertiary: 192 132 252;
+  --gf-on-tertiary: 59 7 100;
+  --gf-tertiary-fixed: 76 29 149;
+  --gf-on-tertiary-fixed: 243 232 255;
+  --gf-on-tertiary-fixed-variant: 221 214 254;
+  --gf-outline: 100 116 139;
+  --gf-outline-variant: 51 65 85;
+  --gf-error: 248 113 113;
+  --gf-on-error: 69 10 10;
+  --gf-error-container: 127 29 29;
+  --gf-on-error-container: 254 226 226;
+  --gf-inverse-surface: 241 245 249;
+  --gf-inverse-on-surface: 15 23 42;
+}
+
+[data-theme="sepia"] {
+  --gf-surface: 246 239 226;
+  --gf-surface-dim: 230 218 197;
+  --gf-surface-container-lowest: 252 248 240;
+  --gf-surface-container-low: 239 229 211;
+  --gf-surface-container: 232 220 198;
+  --gf-surface-container-high: 223 209 183;
+  --gf-surface-container-highest: 214 198 170;
+  --gf-on-surface: 49 38 27;
+  --gf-on-surface-variant: 103 86 68;
+  --gf-primary: 79 70 229;
+  --gf-primary-container: 67 56 202;
+  --gf-on-primary: 255 255 255;
+  --gf-primary-fixed: 227 222 250;
+  --gf-primary-fixed-dim: 199 192 242;
+  --gf-on-primary-fixed: 30 22 105;
+  --gf-on-primary-fixed-variant: 67 56 202;
+  --gf-secondary: 11 94 128;
+  --gf-on-secondary: 255 255 255;
+  --gf-secondary-fixed: 207 228 236;
+  --gf-secondary-fixed-dim: 162 206 224;
+  --gf-on-secondary-fixed: 12 52 72;
+  --gf-tertiary: 109 40 217;
+  --gf-on-tertiary: 255 255 255;
+  --gf-tertiary-fixed: 234 222 247;
+  --gf-on-tertiary-fixed: 59 17 118;
+  --gf-on-tertiary-fixed-variant: 91 33 182;
+  --gf-outline: 138 119 98;
+  --gf-outline-variant: 207 192 168;
+  --gf-error: 185 28 28;
+  --gf-on-error: 255 255 255;
+  --gf-error-container: 254 226 226;
+  --gf-on-error-container: 127 29 29;
+  --gf-inverse-surface: 58 46 34;
+  --gf-inverse-on-surface: 249 243 233;
+}
+
+@layer base {
+  html,
+  body {
+    margin: 0;
+    padding: 0;
+    overflow-x: clip;
+  }
+
+  body {
+    overscroll-behavior: none;
+    background-color: rgb(var(--gf-surface));
+    color: rgb(var(--gf-on-surface));
+  }
+}
+
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+.pt-safe {
+  padding-top: env(safe-area-inset-top, 0px);
+}
+
+.material-symbols-outlined {
+  font-family: "Material Symbols Outlined";
+  font-weight: normal;
+  font-style: normal;
+  line-height: 1;
+  letter-spacing: normal;
+  text-transform: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+  word-wrap: normal;
+  direction: ltr;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+}
+
+/* Scholarly Markdown Prose & Mobile Safeguards */
+.gf-prose {
+  color: rgb(var(--gf-on-surface));
+  line-height: 1.72;
+  word-wrap: break-word;
+}
+
+.gf-prose h1,
+.gf-prose h2,
+.gf-prose h3,
+.gf-prose h4 {
+  font-family: var(--font-newsreader), Georgia, serif;
+  color: rgb(var(--gf-on-surface));
+  scroll-margin-top: 5.5rem;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+}
+
+.gf-prose h1 {
+  font-size: clamp(1.7rem, 3vw, 2.15rem);
+  line-height: 1.22;
+  margin-top: 1.75rem;
+  margin-bottom: 0.75rem;
+}
+
+.gf-prose h2 {
+  font-size: clamp(1.35rem, 2.2vw, 1.65rem);
+  line-height: 1.28;
+  margin-top: 2rem;
+  margin-bottom: 0.65rem;
+  padding-bottom: 0.35rem;
+  border-bottom: 1px solid rgb(var(--gf-outline-variant) / 0.45);
+}
+
+.gf-prose h3 {
+  font-size: 1.25rem;
+  line-height: 1.35;
+  margin-top: 1.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.gf-prose h4 {
+  font-size: 1.075rem;
+  line-height: 1.4;
+  margin-top: 1.25rem;
+  margin-bottom: 0.4rem;
+}
+
+.gf-prose p {
+  margin-top: 0.75rem;
+  margin-bottom: 0.9rem;
+}
+
+.gf-prose a {
+  color: rgb(var(--gf-primary));
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  text-decoration-color: rgb(var(--gf-primary) / 0.4);
+}
+
+.gf-prose a:hover {
+  text-decoration-color: rgb(var(--gf-primary));
+}
+
+.gf-prose ul,
+.gf-prose ol {
+  margin: 0.75rem 0 1rem;
+  padding-left: 1.5rem;
+}
+
+.gf-prose ul {
+  list-style-type: disc;
+}
+
+.gf-prose ol {
+  list-style-type: decimal;
+}
+
+.gf-prose li {
+  margin: 0.35rem 0;
+}
+
+.gf-prose li input[type="checkbox"] {
+  accent-color: rgb(var(--gf-primary));
+  margin-right: 0.45rem;
+  pointer-events: none;
+}
+
+.gf-prose blockquote {
+  margin: 1.1rem 0;
+  padding: 0.75rem 1rem;
+  border-left: 3px solid rgb(var(--gf-primary));
+  background: rgb(var(--gf-surface-container-low));
+  border-radius: 0 0.5rem 0.5rem 0;
+  color: rgb(var(--gf-on-surface-variant));
+}
+
+.gf-prose :not(pre) > code {
+  font-family: var(--font-mono), monospace;
+  font-size: 0.86em;
+  background: rgb(var(--gf-surface-container-low));
+  color: rgb(var(--gf-on-surface));
+  padding: 0.14rem 0.38rem;
+  border-radius: 0.25rem;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.35);
+}
+
+/* Bounded Horizontal Scroll for KaTeX & Tables on Mobile */
+.gf-prose .katex-display {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 0.85rem 1rem;
+  margin: 1.15rem 0;
+  background: rgb(var(--gf-surface-container-lowest));
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.4);
+  border-radius: 0.65rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+  -webkit-overflow-scrolling: touch;
+}
+
+.gf-prose .table-scroll {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  margin: 1.25rem 0;
+  border-radius: 0.65rem;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.45);
+  background: rgb(var(--gf-surface-container-lowest));
+}
+
+.gf-prose table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.92rem;
+  font-family: var(--font-inter), sans-serif;
+}
+
+.gf-prose th {
+  background: rgb(var(--gf-surface-container-low));
+  color: rgb(var(--gf-on-surface));
+  font-weight: 600;
+  text-align: left;
+  padding: 0.65rem 0.9rem;
+  border-bottom: 1px solid rgb(var(--gf-outline-variant) / 0.5);
+  white-space: nowrap;
+}
+
+.gf-prose td {
+  padding: 0.6rem 0.9rem;
+  border-bottom: 1px solid rgb(var(--gf-outline-variant) / 0.3);
+  vertical-align: top;
+}
+
+.gf-prose tr:last-child td {
+  border-bottom: none;
+}
+
+.gf-prose img {
+  max-width: 100%;
+  height: auto;
+  border-radius: 0.65rem;
+  margin: 1rem auto;
+  cursor: zoom-in;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.35);
+}
+
+.gf-prose hr {
+  border: none;
+  border-top: 1px solid rgb(var(--gf-outline-variant) / 0.5);
+  margin: 2rem 0;
+}
+
+/* Shiki / Code Blocks */
+.gf-code-wrap {
+  margin: 1.25rem 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.4);
+  background: #0f172a;
+  color: #e2e8f0;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.06);
+}
+
+.gf-code-wrap pre {
+  margin: 0;
+  padding: 1rem;
+  overflow-x: auto;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  line-height: 1.65;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Callout / Active-Recall Styles */
+.gf-callout {
+  margin: 1.15rem 0;
+  border-radius: 0.75rem;
+  overflow: hidden;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.4);
+  background: rgb(var(--gf-surface-container-low));
+}
+
+.gf-callout-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  font-family: var(--font-inter), sans-serif;
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.gf-callout-body {
+  padding: 0.75rem 1rem 0.9rem;
+  background: rgb(var(--gf-surface-container-lowest) / 0.72);
+  border-top: 1px solid rgb(var(--gf-outline-variant) / 0.25);
+}
+
+.gf-callout[data-callout="info"],
+.gf-callout[data-callout="note"],
+.gf-callout[data-callout="definition"] {
+  border-color: rgb(var(--gf-secondary) / 0.3);
+  background: rgb(var(--gf-secondary-fixed) / 0.45);
+}
+
+.gf-callout[data-callout="question"],
+.gf-callout[data-callout="faq"],
+.gf-callout[data-callout="example"] {
+  border-color: rgb(var(--gf-tertiary) / 0.3);
+  background: rgb(var(--gf-tertiary-fixed) / 0.42);
+}
+
+.gf-callout[data-callout="warning"],
+.gf-callout[data-callout="caution"] {
+  border-color: rgba(217, 119, 6, 0.35);
+  background: rgba(254, 243, 199, 0.45);
+}
+
+[data-theme="dark"] .gf-callout[data-callout="warning"],
+[data-theme="dark"] .gf-callout[data-callout="caution"] {
+  background: rgba(120, 53, 15, 0.28);
+}
+
+.gf-callout[data-callout="danger"],
+.gf-callout[data-callout="error"] {
+  border-color: rgb(var(--gf-error) / 0.35);
+  background: rgb(var(--gf-error-container) / 0.45);
+}
+
+.gf-callout[data-callout="tip"],
+.gf-callout[data-callout="important"] {
+  border-color: rgb(var(--gf-primary) / 0.3);
+  background: rgb(var(--gf-primary-fixed) / 0.45);
+}
+
+/* Hide scrollbars across the app except inside note code/tables/equations */
+*,
+*::before,
+*::after {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+*::-webkit-scrollbar {
+  display: none;
+}
+
+.gf-prose .table-scroll,
+.gf-code-wrap pre,
+.gf-prose .katex-display,
+.gf-mermaid-scroll,
+.gf-mermaid-placeholder pre {
+  scrollbar-width: thin;
+  scrollbar-color: rgb(var(--gf-outline-variant) / 0.75) transparent;
+  -ms-overflow-style: auto;
+}
+
+.gf-prose .table-scroll::-webkit-scrollbar,
+.gf-code-wrap pre::-webkit-scrollbar,
+.gf-prose .katex-display::-webkit-scrollbar,
+.gf-mermaid-scroll::-webkit-scrollbar,
+.gf-mermaid-placeholder pre::-webkit-scrollbar {
+  display: block;
+  width: 6px;
+  height: 6px;
+}
+
+.gf-prose .table-scroll::-webkit-scrollbar-thumb,
+.gf-code-wrap pre::-webkit-scrollbar-thumb,
+.gf-prose .katex-display::-webkit-scrollbar-thumb,
+.gf-mermaid-scroll::-webkit-scrollbar-thumb,
+.gf-mermaid-placeholder pre::-webkit-scrollbar-thumb {
+  background: rgb(var(--gf-outline-variant) / 0.75);
+  border-radius: 9999px;
+}
+
+.gf-mermaid-placeholder {
+  width: 100%;
+  max-width: 100%;
+  overflow: hidden;
+  margin: 1.25rem 0;
+  border-radius: 0.75rem;
+  border: 1px solid rgb(var(--gf-outline-variant) / 0.4);
+  background: rgb(var(--gf-surface-container-low));
+  padding: 1rem;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.03);
+}
+
+.gf-mermaid-placeholder pre {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  -webkit-overflow-scrolling: touch;
+}

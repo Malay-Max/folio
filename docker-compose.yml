@@ -1,0 +1,54 @@
+services:
+  folio:
+    build: .
+    container_name: folio
+    restart: unless-stopped
+    expose:
+      - "3000"
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: postgres://folio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/folio
+      APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL in .env}
+      AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in .env}
+      GIT_STORAGE_DIR: /var/data/folio/repos
+      ADMIN_BOOTSTRAP_EMAIL: ${ADMIN_BOOTSTRAP_EMAIL:?Set ADMIN_BOOTSTRAP_EMAIL in .env}
+      ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:?Set ADMIN_BOOTSTRAP_PASSWORD in .env}
+      SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
+      ENABLE_DEMO_ACCOUNTS: ${ENABLE_DEMO_ACCOUNTS:-false}
+    volumes:
+      - folio_repos:/var/data/folio
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - folio-internal
+      - npm-network
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: folio-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: folio
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: folio
+    volumes:
+      - folio_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U folio -d folio"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    networks:
+      - folio-internal
+
+volumes:
+  folio_repos:
+  folio_pgdata:
+
+networks:
+  folio-internal:
+    driver: bridge
+  npm-network:
+    external: true

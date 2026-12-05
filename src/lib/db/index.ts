@@ -1,0 +1,180 @@
+import fs from "node:fs";
+import path from "node:path";
+import { SCHEMA_STATEMENTS } from "./schema";
+
+export type DbDialect = "sqlite" | "postgres";
+
+export interface DbClient {
+  dialect: DbDialect;
+  query<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T[]>;
+  get<T = Record<string, unknown>>(sql: string, params?: unknown[]): Promise<T | null>;
+  run(sql: string, params?: unknown[]): Promise<void>;
+  transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T>;
+}
+
+function expandDollarParamsForSqlite(
+  sql: string,
+  params: unknown[]
+): { sql: string; params: unknown[] } {
+  const ordered: unknown[] = [];
+  const converted = sql.replace(/\$(\d+)/g, (_, numStr: string) => {
+    const idx = Number(numStr) - 1;
+    ordered.push(params[idx] ?? null);
+    return "?";
+  });
+  return { sql: converted, params: ordered };
+}
+
+class SqliteAdapter implements DbClient {
+  dialect: DbDialect = "sqlite";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private db: any;
+
+  constructor(filePath: string) {
+    // Dynamic require avoids bundler static analysis of node:sqlite
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const sqlite = require("node:sqlite");
+    if (filePath !== ":memory:") {
+      const dir = path.dirname(filePath);
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    }
+    this.db = new sqlite.DatabaseSync(filePath);
+    this.db.exec("PRAGMA journal_mode = WAL;");
+    this.db.exec("PRAGMA foreign_keys = ON;");
+    for (const stmt of SCHEMA_STATEMENTS) {
+      this.db.exec(stmt);
+    }
+  }
+
+  async query<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<T[]> {
+    const normalized = expandDollarParamsForSqlite(sql, params);
+    const stmt = this.db.prepare(normalized.sql);
+    const rawRows = stmt.all(...normalized.params) as Array<Record<string, unknown>>;
+    // node:sqlite returns null-prototype objects; convert to plain objects for RSC serialization
+    return rawRows.map((row) => ({ ...row }) as T);
+  }
+
+  async get<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<T | null> {
+    const rows = await this.query<T>(sql, params);
+    return rows[0] ?? null;
+  }
+
+  async run(sql: string, params: unknown[] = []): Promise<void> {
+    const normalized = expandDollarParamsForSqlite(sql, params);
+    const stmt = this.db.prepare(normalized.sql);
+    stmt.run(...normalized.params);
+  }
+
+  async transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
+    this.db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = await fn(this);
+      this.db.exec("COMMIT");
+      return result;
+    } catch (err) {
+      this.db.exec("ROLLBACK");
+      throw err;
+    }
+  }
+}
+
+class PostgresAdapter implements DbClient {
+  dialect: DbDialect = "postgres";
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  private pool: any;
+  private readyPromise: Promise<void>;
+
+  constructor(connectionString: string) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { Pool } = require("pg");
+    this.pool = new Pool({ connectionString });
+    this.readyPromise = this.init();
+  }
+
+  private async init() {
+    for (const stmt of SCHEMA_STATEMENTS) {
+      await this.pool.query(stmt);
+    }
+  }
+
+  async query<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<T[]> {
+    await this.readyPromise;
+    const res = await this.pool.query(sql, params);
+    return res.rows as T[];
+  }
+
+  async get<T = Record<string, unknown>>(
+    sql: string,
+    params: unknown[] = []
+  ): Promise<T | null> {
+    const rows = await this.query<T>(sql, params);
+    return rows[0] ?? null;
+  }
+
+  async run(sql: string, params: unknown[] = []): Promise<void> {
+    await this.readyPromise;
+    await this.pool.query(sql, params);
+  }
+
+  async transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
+    await this.readyPromise;
+    const client = await this.pool.connect();
+    try {
+      await client.query("BEGIN");
+      const txClient: DbClient = {
+        dialect: "postgres",
+        query: async <R = Record<string, unknown>>(q: string, p: unknown[] = []) => {
+          const r = await client.query(q, p);
+          return r.rows as R[];
+        },
+        get: async <R = Record<string, unknown>>(q: string, p: unknown[] = []) => {
+          const r = await client.query(q, p);
+          return (r.rows[0] as R) ?? null;
+        },
+        run: async (q: string, p: unknown[] = []) => {
+          await client.query(q, p);
+        },
+        transaction: async <R>(inner: (t: DbClient) => Promise<R>) => inner(txClient),
+      };
+      const result = await fn(txClient);
+      await client.query("COMMIT");
+      return result;
+    } catch (err) {
+      await client.query("ROLLBACK");
+      throw err;
+    } finally {
+      client.release();
+    }
+  }
+}
+
+let cachedDb: DbClient | null = null;
+
+export function getDb(): DbClient {
+  if (cachedDb) return cachedDb;
+  const dbUrl = process.env.DATABASE_URL || "";
+  if (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")) {
+    cachedDb = new PostgresAdapter(dbUrl);
+  } else {
+    const sqlitePath =
+      process.env.SQLITE_DB_PATH ||
+      path.resolve(process.cwd(), "data", "folio.db");
+    cachedDb = new SqliteAdapter(sqlitePath);
+  }
+  return cachedDb;
+}
+
+export function createTestDb(sqlitePath = ":memory:"): DbClient {
+  return new SqliteAdapter(sqlitePath);
+}

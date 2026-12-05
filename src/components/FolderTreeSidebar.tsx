@@ -1,0 +1,442 @@
+"use client";
+
+import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { RepositoryRecord, TreeNode } from "@/lib/types";
+
+interface BookmarkItem {
+  repositoryId: string;
+  repoSlug: string;
+  path: string;
+  title: string;
+}
+
+function filterTreeNodes(nodes: TreeNode[], q: string): TreeNode[] {
+  if (!q) return nodes;
+  const out: TreeNode[] = [];
+  for (const node of nodes) {
+    if (node.nodeType === "FILE") {
+      if (
+        node.name.toLowerCase().includes(q) ||
+        node.path.toLowerCase().includes(q)
+      ) {
+        out.push(node);
+      }
+    } else {
+      const folderMatches = node.name.toLowerCase().includes(q);
+      const filteredChildren = filterTreeNodes(node.children || [], q);
+      if (folderMatches || filteredChildren.length > 0) {
+        out.push({
+          ...node,
+          children: folderMatches && filteredChildren.length === 0
+            ? node.children
+            : filteredChildren,
+        });
+      }
+    }
+  }
+  return out;
+}
+
+function TreeBranch({
+  node,
+  repoSlug,
+  activePath,
+  forceExpand,
+  bookmarkedSet,
+  onToggleBookmark,
+  onNavigate,
+  depth = 0,
+}: {
+  node: TreeNode;
+  repoSlug: string;
+  activePath?: string;
+  forceExpand: boolean;
+  bookmarkedSet: Set<string>;
+  onToggleBookmark: (path: string, title: string) => void;
+  onNavigate?: () => void;
+  depth?: number;
+}) {
+  const isAncestorOfActive = Boolean(
+    activePath && activePath.startsWith(node.path + "/")
+  );
+  const [expanded, setExpanded] = useState(
+    depth === 0 || isAncestorOfActive
+  );
+  const isOpen = forceExpand || expanded || isAncestorOfActive;
+
+  if (node.nodeType === "FILE") {
+    const isActive = activePath === node.path;
+    const isBookmarked = bookmarkedSet.has(`${repoSlug}:${node.path}`);
+    const encoded = node.path
+      .split("/")
+      .map((s) => encodeURIComponent(s))
+      .join("/");
+    const href = `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
+
+    return (
+      <div
+        className={`group/file flex items-center justify-between gap-1 px-2 py-1.5 min-h-[44px] md:min-h-0 rounded-lg transition-colors ${
+          isActive
+            ? "bg-surface-container-lowest text-primary shadow-sm font-semibold"
+            : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+        }`}
+      >
+        <Link
+          href={href}
+          onClick={onNavigate}
+          className="flex items-center gap-2 min-w-0 flex-1 py-0.5"
+        >
+          <span
+            className={`material-symbols-outlined text-[16px] shrink-0 ${
+              isActive ? "text-primary" : "text-on-surface-variant"
+            }`}
+            style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+          >
+            {node.extension === ".md" || node.extension === ".mdx"
+              ? isActive
+                ? "article"
+                : "description"
+              : node.extension === ".pdf"
+                ? "picture_as_pdf"
+                : "image"}
+          </span>
+          <span className="truncate font-ui-body text-ui-body">
+            {node.name}
+          </span>
+        </Link>
+
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            aria-label={isBookmarked ? "Remove bookmark" : "Bookmark note"}
+            title={isBookmarked ? "Remove bookmark" : "Bookmark note"}
+            onClick={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+              onToggleBookmark(node.path, node.name);
+            }}
+            className={`w-7 h-7 rounded flex items-center justify-center transition-opacity ${
+              isBookmarked
+                ? "opacity-100 text-primary hover:bg-primary-fixed/60"
+                : "opacity-0 group-hover/file:opacity-100 focus:opacity-100 text-on-surface-variant hover:text-primary hover:bg-surface-container-lowest"
+            }`}
+          >
+            <span
+              className="material-symbols-outlined text-[16px]"
+              style={isBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            >
+              bookmark
+            </span>
+          </button>
+
+          {isActive ? (
+            <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
+          ) : (
+            node.readingMinutes && (
+              <span className="font-ui-label-sm text-ui-label-sm text-outline shrink-0">
+                {node.readingMinutes}m
+              </span>
+            )
+          )}
+        </div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="space-y-0.5">
+      <button
+        type="button"
+        aria-expanded={isOpen}
+        onClick={() => setExpanded((v) => !v)}
+        className="w-full flex items-center gap-1.5 px-2 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-lg hover:bg-surface-container cursor-pointer font-ui-label-md text-ui-label-md text-on-surface font-semibold text-left group transition-colors"
+      >
+        <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0">
+          {isOpen ? "expand_more" : "chevron_right"}
+        </span>
+        <span
+          className={`material-symbols-outlined text-[18px] shrink-0 ${
+            isOpen ? "text-primary" : "text-secondary"
+          }`}
+          style={{ fontVariationSettings: "'FILL' 1" }}
+        >
+          {isOpen ? "folder_open" : "folder"}
+        </span>
+        <span className="truncate">{node.name}</span>
+        <span className="ml-auto font-code-block text-code-block text-on-surface-variant font-normal">
+          {node.fileCount ?? node.children?.length ?? 0}
+        </span>
+      </button>
+
+      {isOpen && node.children && node.children.length > 0 && (
+        <div className="pl-3.5 space-y-0.5 border-l border-outline-variant/30 ml-2.5">
+          {node.children.map((child) => (
+            <TreeBranch
+              key={child.path}
+              node={child}
+              repoSlug={repoSlug}
+              activePath={activePath}
+              forceExpand={forceExpand}
+              bookmarkedSet={bookmarkedSet}
+              onToggleBookmark={onToggleBookmark}
+              onNavigate={onNavigate}
+              depth={depth + 1}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function FolderTreeSidebar({
+  repositories,
+  activeRepo,
+  tree,
+  activePath,
+  bookmarks = [],
+  totalAccessibleNotes,
+  onNavigate,
+}: {
+  repositories: Array<RepositoryRecord & { accessibleNoteCount?: number }>;
+  activeRepo: RepositoryRecord | null;
+  tree: TreeNode[];
+  activePath?: string;
+  bookmarks?: BookmarkItem[];
+  totalAccessibleNotes: number;
+  onNavigate?: () => void;
+}) {
+  const router = useRouter();
+  const [filterText, setFilterText] = useState("");
+  const [repoSwitcherOpen, setRepoSwitcherOpen] = useState(false);
+  const [localBookmarks, setLocalBookmarks] = useState<BookmarkItem[]>(bookmarks);
+
+  useEffect(() => {
+    setLocalBookmarks(bookmarks);
+  }, [bookmarks]);
+
+  const bookmarkedSet = useMemo(
+    () => new Set(localBookmarks.map((b) => `${b.repoSlug}:${b.path}`)),
+    [localBookmarks]
+  );
+
+  const handleToggleBookmark = async (filePath: string, fileName: string) => {
+    if (!activeRepo) return;
+    const key = `${activeRepo.slug}:${filePath}`;
+    const already = bookmarkedSet.has(key);
+    setLocalBookmarks((prev) =>
+      already
+        ? prev.filter((b) => !(b.repoSlug === activeRepo.slug && b.path === filePath))
+        : [
+            {
+              repositoryId: activeRepo.id,
+              repoSlug: activeRepo.slug,
+              path: filePath,
+              title: fileName,
+            },
+            ...prev,
+          ]
+    );
+    const res = await fetch("/api/bookmarks", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ repoSlug: activeRepo.slug, path: filePath }),
+    });
+    if (res.ok) {
+      router.refresh();
+    }
+  };
+
+  const filteredTree = useMemo(
+    () => filterTreeNodes(tree, filterText.trim().toLowerCase()),
+    [tree, filterText]
+  );
+
+  return (
+    <div className="h-full min-h-0 flex-1 flex flex-col justify-between bg-surface-container-low/60 text-on-surface select-none">
+      {/* Top Section: Repo Switcher + SHA + Filter */}
+      <div className="pt-space-md md:pt-space-lg px-space-sm pb-space-xs space-y-space-xs shrink-0">
+        {activeRepo && (
+          <div className="relative bg-surface-container-lowest p-space-sm rounded-xl shadow-sm space-y-space-xs border border-outline-variant/30">
+            <button
+              type="button"
+              onClick={() =>
+                repositories.length > 1 && setRepoSwitcherOpen((o) => !o)
+              }
+              className="w-full flex items-center justify-between gap-2 text-left"
+            >
+              <div className="flex items-center gap-space-xs min-w-0">
+                <span className="material-symbols-outlined text-primary text-base shrink-0">
+                  inventory_2
+                </span>
+                <span className="font-ui-label-md text-ui-label-md text-on-surface font-semibold truncate">
+                  {activeRepo.name}
+                </span>
+                <span className="font-code-block text-code-block text-on-surface-variant bg-surface-container px-1 rounded shrink-0">
+                  {activeRepo.branch}
+                </span>
+              </div>
+              {repositories.length > 1 && (
+                <span className="material-symbols-outlined text-on-surface-variant text-sm shrink-0">
+                  unfold_more
+                </span>
+              )}
+            </button>
+
+            <div className="flex items-center justify-between text-on-surface-variant pt-0.5">
+              <div className="flex items-center gap-1 font-code-block text-code-block">
+                <span className="material-symbols-outlined text-xs">commit</span>
+                <span>
+                  sha:
+                  {activeRepo.lastCommitSha
+                    ? activeRepo.lastCommitSha.slice(0, 7)
+                    : "uninitialized"}
+                </span>
+              </div>
+              <span className="font-ui-label-sm text-ui-label-sm text-secondary bg-secondary-fixed/50 px-1.5 py-0.5 rounded font-mono">
+                {activeRepo.syncStatus === "SYNCING" ? "syncing" : "synced"}
+              </span>
+            </div>
+
+            {repoSwitcherOpen && repositories.length > 1 && (
+              <div className="absolute left-0 right-0 top-full mt-1 bg-surface-container-lowest rounded-xl shadow-xl border border-outline-variant/50 p-1 z-30">
+                {repositories.map((r) => (
+                  <Link
+                    key={r.id}
+                    href={`/r/${encodeURIComponent(r.slug)}`}
+                    onClick={() => {
+                      setRepoSwitcherOpen(false);
+                      onNavigate?.();
+                    }}
+                    className={`flex items-center justify-between px-2.5 py-2 rounded-lg text-sm ${
+                      r.id === activeRepo.id
+                        ? "bg-primary-fixed text-on-primary-fixed font-semibold"
+                        : "hover:bg-surface-container-low text-on-surface"
+                    }`}
+                  >
+                    <span className="truncate">{r.name}</span>
+                    <span className="font-code-block text-xs opacity-70">
+                      {r.accessibleNoteCount ?? ""}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        <div className="relative">
+          <span className="material-symbols-outlined absolute left-2.5 top-2.5 text-sm text-on-surface-variant pointer-events-none">
+            filter_list
+          </span>
+          <input
+            aria-label="Filter folder tree"
+            value={filterText}
+            onChange={(e) => setFilterText(e.target.value)}
+            placeholder="Filter tree (natural sort)..."
+            className="w-full pl-8 pr-8 py-2 bg-surface-container-lowest text-on-surface placeholder:text-on-surface-variant font-ui-label-md text-ui-label-md rounded-lg shadow-sm border border-outline-variant/30 focus:outline-none focus:ring-2 focus:ring-primary"
+          />
+          {filterText && (
+            <button
+              type="button"
+              aria-label="Clear filter"
+              onClick={() => setFilterText("")}
+              className="absolute right-2 top-2 text-on-surface-variant hover:text-on-surface"
+            >
+              <span className="material-symbols-outlined text-base">close</span>
+            </button>
+          )}
+        </div>
+      </div>
+
+      {/* Scrollable Exact Folder Tree + Bookmarks */}
+      <div className="flex-1 min-h-0 overflow-y-auto px-space-sm space-y-1 gf-scroll select-text">
+        {activeRepo && filteredTree.length > 0 ? (
+          filteredTree.map((node) => (
+            <TreeBranch
+              key={node.path}
+              node={node}
+              repoSlug={activeRepo.slug}
+              activePath={activePath}
+              forceExpand={Boolean(filterText.trim())}
+              bookmarkedSet={bookmarkedSet}
+              onToggleBookmark={(p, t) => void handleToggleBookmark(p, t)}
+              onNavigate={onNavigate}
+            />
+          ))
+        ) : (
+          <div className="py-8 px-3 text-center text-on-surface-variant font-ui-body text-sm">
+            {filterText
+              ? "No permitted notes match your filter."
+              : "No notes accessible in this repository."}
+          </div>
+        )}
+
+        {localBookmarks.length > 0 && (
+          <div className="pt-space-md mt-space-sm border-t border-outline-variant/40 space-y-1 pb-4">
+            <div className="flex items-center justify-between px-2 py-1">
+              <div className="flex items-center gap-1.5">
+                <span
+                  className="material-symbols-outlined text-sm text-primary"
+                  style={{ fontVariationSettings: "'FILL' 1" }}
+                >
+                  bookmarks
+                </span>
+                <span className="font-ui-label-sm text-ui-label-sm text-on-surface-variant uppercase tracking-wider font-semibold">
+                  Bookmarks
+                </span>
+              </div>
+              <span className="font-code-block text-code-block text-on-surface-variant">
+                {localBookmarks.length}
+              </span>
+            </div>
+            <div className="space-y-0.5">
+              {localBookmarks.slice(0, 5).map((bm) => {
+                const encoded = bm.path
+                  .split("/")
+                  .map((s) => encodeURIComponent(s))
+                  .join("/");
+                return (
+                  <Link
+                    key={`${bm.repositoryId}-${bm.path}`}
+                    href={`/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`}
+                    onClick={onNavigate}
+                    className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        className="material-symbols-outlined text-sm text-primary shrink-0"
+                        style={{ fontVariationSettings: "'FILL' 1" }}
+                      >
+                        bookmark
+                      </span>
+                      <span className="font-ui-body text-ui-body truncate">
+                        {bm.title}
+                      </span>
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bottom Immutable Read-Only Footer */}
+      <div className="mt-auto p-space-sm bg-surface-container-lowest/80 text-on-surface-variant font-ui-label-sm text-ui-label-sm flex items-center justify-between border-t border-outline-variant/30 shrink-0">
+        <div className="flex items-center gap-1.5">
+          <span className="h-1.5 w-1.5 rounded-full bg-primary" />
+          <span>
+            {totalAccessibleNotes} notes in {repositories.length} vault
+            {repositories.length === 1 ? "" : "s"}
+          </span>
+        </div>
+        <span className="font-code-block text-code-block text-secondary font-medium">
+          immutable (ro)
+        </span>
+      </div>
+    </div>
+  );
+}
