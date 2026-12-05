@@ -369,6 +369,18 @@ export function NoteReaderClient({
           {/* Breadcrumb Trail */}
           <div className="flex items-center gap-1.5 flex-wrap text-on-surface-variant font-ui-label-sm text-ui-label-sm">
             <Link
+              href="/"
+              aria-label="Home"
+              title="Home"
+              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors"
+            >
+              <span className="material-symbols-outlined text-[14px]">
+                home
+              </span>
+              <span>Home</span>
+            </Link>
+            <span>/</span>
+            <Link
               href={`/r/${encodeURIComponent(note.repository.slug)}`}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-primary"
             >
@@ -395,6 +407,11 @@ export function NoteReaderClient({
               );
             })}
           </div>
+
+          {/* Note Title */}
+          <h1 className="font-headline-lg text-2xl sm:text-3xl font-bold text-on-surface tracking-tight leading-tight">
+            {note.title}
+          </h1>
 
           {/* Frontmatter Metadata Pills */}
           {prefs.showFrontmatter && (subject || difficulty || tags.length > 0) && (

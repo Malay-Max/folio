@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { RepositoryRecord, TreeNode } from "@/lib/types";
@@ -43,31 +43,34 @@ function TreeBranch({
   node,
   repoSlug,
   activePath,
+  pendingPath,
   forceExpand,
   bookmarkedSet,
   onToggleBookmark,
+  onSelectFile,
   onNavigate,
   depth = 0,
 }: {
   node: TreeNode;
   repoSlug: string;
   activePath?: string;
+  pendingPath?: string | null;
   forceExpand: boolean;
   bookmarkedSet: Set<string>;
   onToggleBookmark: (path: string, title: string) => void;
+  onSelectFile?: (path: string) => void;
   onNavigate?: () => void;
   depth?: number;
 }) {
   const isAncestorOfActive = Boolean(
     activePath && activePath.startsWith(node.path + "/")
   );
-  const [expanded, setExpanded] = useState(
-    depth === 0 || isAncestorOfActive
-  );
+  const [expanded, setExpanded] = useState(isAncestorOfActive);
   const isOpen = forceExpand || expanded || isAncestorOfActive;
 
   if (node.nodeType === "FILE") {
     const isActive = activePath === node.path;
+    const isPending = pendingPath === node.path && !isActive;
     const isBookmarked = bookmarkedSet.has(`${repoSlug}:${node.path}`);
     const encoded = node.path
       .split("/")
@@ -77,16 +80,22 @@ function TreeBranch({
 
     return (
       <div
-        className={`group/file flex items-center justify-between gap-1 px-2 py-1.5 min-h-[44px] md:min-h-0 rounded-lg transition-colors ${
+        data-active-tree-item={isActive ? "true" : undefined}
+        className={`group/file flex items-center justify-between gap-1 px-2 py-1.5 min-h-[44px] md:min-h-0 rounded-lg transition-all ${
           isActive
             ? "bg-surface-container-lowest text-primary shadow-sm font-semibold"
-            : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+            : isPending
+              ? "bg-primary-fixed/50 text-primary font-medium animate-pulse"
+              : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
         }`}
       >
         <Link
           href={href}
-          onClick={onNavigate}
-          className="flex items-center gap-2 min-w-0 flex-1 py-0.5"
+          onClick={() => {
+            onSelectFile?.(node.path);
+            onNavigate?.();
+          }}
+          className="flex items-center gap-2 min-w-0 flex-1 py-0.5 active:scale-[0.99] transition-transform"
         >
           <span
             className={`material-symbols-outlined text-[16px] shrink-0 ${
@@ -131,7 +140,12 @@ function TreeBranch({
             </span>
           </button>
 
-          {isActive ? (
+          {isPending ? (
+            <span
+              aria-label="Loading note"
+              className="h-3.5 w-3.5 rounded-full border-2 border-primary/30 border-t-primary animate-spin shrink-0"
+            />
+          ) : isActive ? (
             <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
           ) : (
             node.readingMinutes && (
@@ -178,9 +192,11 @@ function TreeBranch({
               node={child}
               repoSlug={repoSlug}
               activePath={activePath}
+              pendingPath={pendingPath}
               forceExpand={forceExpand}
               bookmarkedSet={bookmarkedSet}
               onToggleBookmark={onToggleBookmark}
+              onSelectFile={onSelectFile}
               onNavigate={onNavigate}
               depth={depth + 1}
             />
@@ -212,10 +228,28 @@ export function FolderTreeSidebar({
   const [filterText, setFilterText] = useState("");
   const [repoSwitcherOpen, setRepoSwitcherOpen] = useState(false);
   const [localBookmarks, setLocalBookmarks] = useState<BookmarkItem[]>(bookmarks);
+  const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const treeContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setLocalBookmarks(bookmarks);
   }, [bookmarks]);
+
+  useEffect(() => {
+    setPendingPath(null);
+    if (!activePath) return;
+    const raf = requestAnimationFrame(() => {
+      const container = treeContainerRef.current;
+      if (!container) return;
+      const activeEl = container.querySelector<HTMLElement>(
+        '[data-active-tree-item="true"]'
+      );
+      if (activeEl) {
+        activeEl.scrollIntoView({ block: "center", behavior: "auto" });
+      }
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [activePath]);
 
   const bookmarkedSet = useMemo(
     () => new Set(localBookmarks.map((b) => `${b.repoSlug}:${b.path}`)),
@@ -256,6 +290,14 @@ export function FolderTreeSidebar({
 
   return (
     <div className="h-full min-h-0 flex-1 flex flex-col justify-between bg-surface-container-low/60 text-on-surface select-none">
+      {pendingPath && pendingPath !== activePath && (
+        <div
+          aria-hidden="true"
+          className="fixed top-0 inset-x-0 h-0.5 z-50 bg-primary/20 overflow-hidden pointer-events-none"
+        >
+          <div className="h-full w-1/3 bg-primary animate-[pulse_0.8s_ease-in-out_infinite] rounded-full" />
+        </div>
+      )}
       {/* Top Section: Repo Switcher + SHA + Filter */}
       <div className="pt-space-md md:pt-space-lg px-space-sm pb-space-xs space-y-space-xs shrink-0">
         {activeRepo && (
@@ -352,7 +394,10 @@ export function FolderTreeSidebar({
       </div>
 
       {/* Scrollable Exact Folder Tree + Bookmarks */}
-      <div className="flex-1 min-h-0 overflow-y-auto px-space-sm space-y-1 gf-scroll select-text">
+      <div
+        ref={treeContainerRef}
+        className="flex-1 min-h-0 overflow-y-auto px-space-sm space-y-1 gf-scroll select-text"
+      >
         {activeRepo && filteredTree.length > 0 ? (
           filteredTree.map((node) => (
             <TreeBranch
@@ -360,9 +405,11 @@ export function FolderTreeSidebar({
               node={node}
               repoSlug={activeRepo.slug}
               activePath={activePath}
+              pendingPath={pendingPath}
               forceExpand={Boolean(filterText.trim())}
               bookmarkedSet={bookmarkedSet}
               onToggleBookmark={(p, t) => void handleToggleBookmark(p, t)}
+              onSelectFile={(p) => setPendingPath(p)}
               onNavigate={onNavigate}
             />
           ))
