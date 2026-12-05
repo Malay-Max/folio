@@ -7,6 +7,7 @@ import {
   getAuthorizedTreeForRepo,
   getRecentReadingItem,
   getRecentSyncJobs,
+  getReviewDueItems,
   getUserBookmarks,
 } from "@/lib/db/queries";
 import { LandingView } from "@/components/LandingView";
@@ -28,10 +29,11 @@ export default async function HomePage() {
   const treeData = activeRepo
     ? await getAuthorizedTreeForRepo(activeRepo.id, ctx)
     : { tree: [], flatFiles: [], totalFiles: 0 };
-  const [bookmarks, recentNote, syncJobs] = await Promise.all([
+  const [bookmarks, recentNote, syncJobs, reviewDue] = await Promise.all([
     getUserBookmarks(user.id, ctx),
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
+    getReviewDueItems(user.id, ctx, 6),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -49,6 +51,9 @@ export default async function HomePage() {
         readingMinutes: recentNote.readingMinutes,
         equationCount: recentNote.equationCount,
         excerpt: recentNote.excerpt,
+        scrollPercent: recentNote.scrollPercent,
+        lastHeadingId: recentNote.lastHeadingId,
+        completed: recentNote.completed,
       }
     : activeRepo && treeData.flatFiles[0]
       ? {
@@ -59,6 +64,9 @@ export default async function HomePage() {
           readingMinutes: treeData.flatFiles[0].readingMinutes || 1,
           equationCount: 0,
           excerpt: "Open your permitted study note in the distraction-free reader.",
+          scrollPercent: 0,
+          lastHeadingId: null as string | null,
+          completed: false,
         }
       : null;
 
@@ -81,17 +89,24 @@ export default async function HomePage() {
           <span className="truncate">Continue Studying</span>
         </a>
         <a
-          href="#sec-vaults"
+          href="#sec-review"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
           <span className="font-code-block text-code-block">2.</span>
+          <span className="truncate">Review Due</span>
+        </a>
+        <a
+          href="#sec-vaults"
+          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        >
+          <span className="font-code-block text-code-block">3.</span>
           <span className="truncate">Connected Vaults</span>
         </a>
         <a
           href="#sec-bookmarks"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
-          <span className="font-code-block text-code-block">3.</span>
+          <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Bookmarked Notes</span>
         </a>
       </nav>
@@ -193,15 +208,27 @@ export default async function HomePage() {
                       {heroTarget.equationCount} KaTeX blocks
                     </span>
                   )}
+                  {heroTarget.scrollPercent > 0 && (
+                    <span className="flex items-center gap-1 text-primary font-medium">
+                      <span className="material-symbols-outlined text-[16px]">
+                        donut_large
+                      </span>
+                      {heroTarget.scrollPercent}% read
+                    </span>
+                  )}
                 </div>
                 <Link
                   href={`/r/${encodeURIComponent(heroTarget.repoSlug)}/blob/${heroTarget.path
                     .split("/")
                     .map((s) => encodeURIComponent(s))
-                    .join("/")}`}
+                    .join("/")}${heroTarget.lastHeadingId ? `#${encodeURIComponent(heroTarget.lastHeadingId)}` : ""}`}
                   className="px-space-md py-space-sm rounded-lg bg-primary hover:bg-primary-container text-on-primary font-ui-label-md text-ui-label-md flex items-center gap-space-xs shadow-sm transition-colors"
                 >
-                  <span>Open in Study Reader</span>
+                  <span>
+                    {heroTarget.scrollPercent > 0
+                      ? "Resume Reading"
+                      : "Open in Study Reader"}
+                  </span>
                   <span className="material-symbols-outlined text-[18px]">
                     arrow_forward
                   </span>
@@ -218,6 +245,62 @@ export default async function HomePage() {
               </p>
             </section>
           )}
+
+          {/* Review Due Queue */}
+          <section className="flex flex-col gap-space-sm" id="sec-review">
+            <div className="flex items-center justify-between">
+              <h2 className="font-headline-sm text-headline-sm text-on-surface">
+                Review Due
+              </h2>
+              <span className="font-ui-label-sm text-ui-label-sm text-primary bg-primary-fixed px-2 py-0.5 rounded-full">
+                {reviewDue.length} Queued
+              </span>
+            </div>
+            {reviewDue.length === 0 ? (
+              <div className="bg-surface-container-low/50 rounded-xl p-space-md border border-outline-variant/40 text-xs text-on-surface-variant">
+                You&apos;re all caught up! Notes with low quiz mastery or 3+ days since last review will appear here.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-space-sm">
+                {reviewDue.map((item) => (
+                  <Link
+                    key={`${item.repositoryId}:${item.path}`}
+                    href={`/r/${encodeURIComponent(item.repoSlug)}/blob/${item.path
+                      .split("/")
+                      .map((s) => encodeURIComponent(s))
+                      .join("/")}`}
+                    className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant/40 hover:border-primary/40 flex items-center justify-between gap-space-sm transition-colors"
+                  >
+                    <div className="min-w-0 flex-1 space-y-1">
+                      <div className="font-ui-label-md text-ui-label-md text-on-surface font-semibold truncate">
+                        {item.title}
+                      </div>
+                      <div className="flex items-center gap-2 text-[11px] text-on-surface-variant">
+                        <span className="truncate">{item.repoSlug}</span>
+                        <span>•</span>
+                        <span>{item.readingMinutes}m</span>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-medium shrink-0 ${
+                        item.reason === "low_mastery"
+                          ? "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                          : item.reason === "stale"
+                            ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                            : "bg-primary-fixed text-on-primary-fixed"
+                      }`}
+                    >
+                      {item.reason === "low_mastery"
+                        ? `Mastery ${item.quizScorePct}%`
+                        : item.reason === "stale"
+                          ? "Due for Review"
+                          : "In Progress"}
+                    </span>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </section>
 
           {/* Connected Vaults */}
           <section className="flex flex-col gap-space-sm" id="sec-vaults">

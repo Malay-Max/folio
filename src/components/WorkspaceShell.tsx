@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { DesktopHeader } from "./DesktopHeader";
 import { MobileBottomNav } from "./MobileNav";
 import { FolderTreeSidebar } from "./FolderTreeSidebar";
@@ -38,7 +39,42 @@ export function WorkspaceShell({
   rightPane?: React.ReactNode;
   children: React.ReactNode;
 }) {
+  const router = useRouter();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [updatedSha, setUpdatedSha] = useState<string | null>(null);
+  const [dismissedSha, setDismissedSha] = useState<string | null>(null);
+
+  useEffect(() => {
+    setUpdatedSha(null);
+  }, [activeRepo?.slug, activeRepo?.lastCommitSha]);
+
+  useEffect(() => {
+    if (!activeRepo?.slug) return;
+    const baseSha = activeRepo.lastCommitSha;
+    const checkStatus = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch(
+          `/api/repos/${encodeURIComponent(activeRepo.slug)}/status`,
+          { cache: "no-store" }
+        );
+        if (!res.ok) return;
+        const data = (await res.json()) as { lastCommitSha?: string | null };
+        if (
+          data.lastCommitSha &&
+          baseSha &&
+          data.lastCommitSha !== baseSha
+        ) {
+          setUpdatedSha(data.lastCommitSha);
+        }
+      } catch {
+        // ignore transient network errors
+      }
+    };
+
+    const id = window.setInterval(() => void checkStatus(), 25000);
+    return () => window.clearInterval(id);
+  }, [activeRepo?.slug, activeRepo?.lastCommitSha]);
 
   return (
     <div className="min-h-screen lg:h-screen lg:overflow-hidden flex flex-col pt-14 md:pt-16 bg-surface text-on-surface">
@@ -122,6 +158,38 @@ export function WorkspaceShell({
       </div>
 
       {!hideBottomNav && <MobileBottomNav />}
+
+      {updatedSha && updatedSha !== dismissedSha && (
+        <div
+          role="status"
+          className="fixed bottom-16 lg:bottom-5 right-4 z-50 flex items-center gap-2.5 px-3.5 py-2.5 rounded-xl bg-surface-container-lowest border border-primary/40 shadow-lg text-xs"
+        >
+          <span className="material-symbols-outlined text-[18px] text-primary">
+            sync
+          </span>
+          <span className="text-on-surface font-medium">
+            New notes synced ({updatedSha.slice(0, 7)})
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setDismissedSha(updatedSha);
+              router.refresh();
+            }}
+            className="px-2.5 py-1 rounded-lg bg-primary text-on-primary font-semibold hover:bg-primary/90 transition-colors"
+          >
+            Refresh
+          </button>
+          <button
+            type="button"
+            aria-label="Dismiss sync notice"
+            onClick={() => setDismissedSha(updatedSha)}
+            className="text-on-surface-variant hover:text-on-surface"
+          >
+            <span className="material-symbols-outlined text-[16px]">close</span>
+          </button>
+        </div>
+      )}
     </div>
   );
 }

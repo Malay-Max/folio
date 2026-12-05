@@ -55,6 +55,7 @@ export function NoteReaderClient({
 }) {
   const { prefs, updatePrefs, cycleFontSize } = useReaderPrefs();
   const [bookmarked, setBookmarked] = useState(note.isBookmarked);
+  const [completed, setCompleted] = useState(false);
   const [calloutSignal, setCalloutSignal] = useState(0);
   const [activeHeading, setActiveHeading] = useState<string>(
     note.headings[0]?.id || ""
@@ -143,6 +144,99 @@ export function NoteReaderClient({
     }
   };
 
+  useEffect(() => {
+    let cancelled = false;
+    fetch(
+      `/api/me/progress?repoSlug=${encodeURIComponent(note.repository.slug)}&path=${encodeURIComponent(note.path)}`,
+      { cache: "no-store" }
+    )
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { item?: { completed?: boolean } | null } | null) => {
+        if (!cancelled && data?.item) {
+          setCompleted(Boolean(data.item.completed));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [note.repository.slug, note.path]);
+
+  // Debounced scroll-progress persistence for "Continue Reading"
+  useEffect(() => {
+    const mainEl = articleRef.current?.closest("main") || null;
+    let timer: number | null = null;
+    let lastSentPct = -1;
+
+    const saveProgress = () => {
+      let pct = 0;
+      if (mainEl && mainEl.scrollHeight > mainEl.clientHeight + 2) {
+        pct = Math.round(
+          (mainEl.scrollTop / (mainEl.scrollHeight - mainEl.clientHeight)) * 100
+        );
+      } else {
+        const docHeight =
+          document.documentElement.scrollHeight - window.innerHeight;
+        if (docHeight > 0) {
+          pct = Math.round((window.scrollY / docHeight) * 100);
+        }
+      }
+      pct = Math.max(0, Math.min(100, pct));
+      if (Math.abs(pct - lastSentPct) < 5) return;
+      lastSentPct = pct;
+
+      void fetch("/api/me/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repoSlug: note.repository.slug,
+          path: note.path,
+          scrollPercent: pct,
+          lastHeadingId: activeHeading || null,
+        }),
+      });
+    };
+
+    const onScroll = () => {
+      if (timer) window.clearTimeout(timer);
+      timer = window.setTimeout(saveProgress, 2000);
+    };
+
+    mainEl?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("scroll", onScroll, { passive: true });
+    return () => {
+      if (timer) window.clearTimeout(timer);
+      mainEl?.removeEventListener("scroll", onScroll);
+      window.removeEventListener("scroll", onScroll);
+    };
+  }, [activeHeading, note.path, note.repository.slug]);
+
+  const toggleCompleted = async () => {
+    const next = !completed;
+    setCompleted(next);
+    window.dispatchEvent(
+      new CustomEvent("folio:progress-updated", {
+        detail: {
+          repoSlug: note.repository.slug,
+          path: note.path,
+          completed: next,
+        },
+      })
+    );
+    const res = await fetch("/api/me/progress", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        repoSlug: note.repository.slug,
+        path: note.path,
+        completed: next,
+      }),
+    });
+    if (!res.ok) {
+      setCompleted(!next);
+    }
+  };
+
   const segments = note.path.split("/");
   const folderSegments = segments.slice(0, -1);
 
@@ -185,6 +279,26 @@ export function NoteReaderClient({
           bookmark
         </span>
         <span>{bookmarked ? "Bookmarked" : "Bookmark This Note"}</span>
+      </button>
+
+      {/* Mark Note as Completed */}
+      <button
+        type="button"
+        onClick={toggleCompleted}
+        aria-label={completed ? "Mark as unread" : "Mark as completed"}
+        className={`w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm ${
+          completed
+            ? "bg-emerald-600 text-white hover:bg-emerald-700"
+            : "bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40"
+        }`}
+      >
+        <span
+          className="material-symbols-outlined text-[18px]"
+          style={completed ? { fontVariationSettings: "'FILL' 1" } : undefined}
+        >
+          check_circle
+        </span>
+        <span>{completed ? "Completed" : "Mark as Completed"}</span>
       </button>
 
       {/* TOC */}
@@ -484,6 +598,8 @@ export function NoteReaderClient({
                 subUnitIds={subUnitIds}
                 unitIds={unitIds}
                 limit={limit}
+                repoSlug={note.repository.slug}
+                notePath={note.path}
               />
             );
           })()}
@@ -554,6 +670,23 @@ export function NoteReaderClient({
           </button>
 
           <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={toggleCompleted}
+              aria-label={completed ? "Mark as unread" : "Mark as completed"}
+              className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+                completed
+                  ? "bg-emerald-600 text-white"
+                  : "bg-surface-container-low text-on-surface-variant hover:text-emerald-600"
+              }`}
+            >
+              <span
+                className="material-symbols-outlined text-[18px]"
+                style={completed ? { fontVariationSettings: "'FILL' 1" } : undefined}
+              >
+                check_circle
+              </span>
+            </button>
             <button
               type="button"
               onClick={() => setCalloutSignal((s) => s + 1)}

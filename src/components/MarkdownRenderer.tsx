@@ -80,6 +80,57 @@ export function MarkdownRenderer({
       cleanups.push(() => img.removeEventListener("click", handler));
     });
 
+    // Interactive Callout Flashcards (question / faq / flashcard)
+    const flashcards = root.querySelectorAll<HTMLElement>(
+      '.gf-callout[data-callout="question"], .gf-callout[data-callout="faq"], .gf-callout[data-callout="flashcard"]'
+    );
+    flashcards.forEach((card) => {
+      const header = card.querySelector<HTMLElement>(".gf-callout-header");
+      const body = card.querySelector<HTMLElement>(".gf-callout-body");
+      if (!header || !body) return;
+
+      const isDetails = card.tagName.toLowerCase() === "details";
+      let revealed = false;
+
+      const badge = document.createElement("span");
+      badge.className =
+        "ml-auto text-[11px] font-medium px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed shrink-0 select-none";
+      badge.textContent = "Tap to reveal";
+      header.appendChild(badge);
+      header.style.cursor = "pointer";
+
+      const applyState = () => {
+        if (isDetails) {
+          (card as HTMLDetailsElement).open = revealed;
+        } else {
+          body.style.display = revealed ? "" : "none";
+        }
+        badge.textContent = revealed ? "Hide answer" : "Tap to reveal";
+      };
+
+      applyState();
+
+      const onToggle = (e: Event) => {
+        if (isDetails) {
+          // Let <details> toggle or control it explicitly
+          e.preventDefault();
+        }
+        revealed = !revealed;
+        applyState();
+      };
+
+      header.addEventListener("click", onToggle);
+      cleanups.push(() => {
+        header.removeEventListener("click", onToggle);
+        if (badge.parentNode === header) {
+          header.removeChild(badge);
+        }
+        if (!isDetails) {
+          body.style.display = "";
+        }
+      });
+    });
+
     return () => {
       cleanups.forEach((fn) => fn());
     };

@@ -55,6 +55,8 @@ export interface EmbeddedNoteQuizProps {
   subUnitIds: string[];
   unitIds: string[];
   limit?: number;
+  repoSlug?: string;
+  notePath?: string;
 }
 
 type QuizViewMode = "collapsed" | "quiz" | "browse" | "summary" | "review";
@@ -121,6 +123,8 @@ export function EmbeddedNoteQuiz({
   subUnitIds,
   unitIds,
   limit,
+  repoSlug,
+  notePath,
 }: EmbeddedNoteQuizProps) {
   const [mode, setMode] = useState<QuizViewMode>("collapsed");
   const [questions, setQuestions] = useState<NormalizedQuestion[]>([]);
@@ -248,6 +252,32 @@ export function EmbeddedNoteQuiz({
         setSubmitResult({ recorded: false });
       } else {
         setSubmitResult(data);
+      }
+
+      // Always record mastery percentage in Folio's note_progress for tree badges & review queue
+      if (repoSlug && notePath && questions.length > 0) {
+        let localCorrect = 0;
+        for (const q of questions) {
+          if (answers[q.id] === q.correctKey) localCorrect += 1;
+        }
+        const pct =
+          typeof data.percentage === "number"
+            ? Math.round(data.percentage)
+            : Math.round((localCorrect / questions.length) * 100);
+        void fetch("/api/me/progress", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            repoSlug,
+            path: notePath,
+            quizScorePct: pct,
+          }),
+        });
+        window.dispatchEvent(
+          new CustomEvent("folio:progress-updated", {
+            detail: { repoSlug, path: notePath, quizScorePct: pct },
+          })
+        );
       }
     } catch {
       setSubmitError("Network error while syncing attempt.");

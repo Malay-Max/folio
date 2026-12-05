@@ -10,8 +10,10 @@ import type {
   AccessRuleRecord,
   AuthType,
   HeadingItem,
+  NoteProgressRecord,
   RepoNodeRecord,
   RepositoryRecord,
+  ReviewDueItem,
   SyncJobRecord,
   SyncStatus,
   TreeNode,
@@ -408,13 +410,19 @@ export async function getRecentReadingItem(
     equation_count: number;
     diagram_count: number;
     plain_text: string;
+    scroll_percent: number | null;
+    last_heading_id: string | null;
+    completed: number | null;
+    quiz_score_pct: number | null;
   }>(
     `SELECT h.repository_id, h.path, h.last_opened_at,
             r.slug as repo_slug, r.name as repo_name,
-            n.title, n.parent_path, n.reading_minutes, n.equation_count, n.diagram_count, n.plain_text
+            n.title, n.parent_path, n.reading_minutes, n.equation_count, n.diagram_count, n.plain_text,
+            p.scroll_percent, p.last_heading_id, p.completed, p.quiz_score_pct
      FROM reading_history h
      INNER JOIN repositories r ON r.id = h.repository_id
      INNER JOIN repo_nodes n ON n.repository_id = h.repository_id AND n.path = h.path
+     LEFT JOIN note_progress p ON p.user_id = h.user_id AND p.repository_id = h.repository_id AND p.path = h.path
      WHERE h.user_id = $1
      ORDER BY h.last_opened_at DESC
      LIMIT 5`,
@@ -436,6 +444,13 @@ export async function getRecentReadingItem(
         diagramCount: Number(row.diagram_count || 0),
         excerpt: row.plain_text.slice(0, 160),
         lastOpenedAt: row.last_opened_at,
+        scrollPercent: Number(row.scroll_percent || 0),
+        lastHeadingId: row.last_heading_id || null,
+        completed: Boolean(row.completed),
+        quizScorePct:
+          row.quiz_score_pct !== null && row.quiz_score_pct !== undefined
+            ? Number(row.quiz_score_pct)
+            : null,
       };
     }
   }
@@ -510,4 +525,238 @@ export async function writeAuditLog(params: {
       new Date().toISOString(),
     ]
   );
+}
+
+interface DbNoteProgressRow {
+  repository_id: string;
+  path: string;
+  completed: number;
+  completed_at: string | null;
+  scroll_percent: number;
+  last_heading_id: string | null;
+  quiz_score_pct: number | null;
+  quiz_attempts: number;
+  last_quizzed_at: string | null;
+  updated_at: string;
+}
+
+function mapProgressRow(r: DbNoteProgressRow): NoteProgressRecord {
+  return {
+    repositoryId: r.repository_id,
+    path: r.path,
+    completed: Boolean(r.completed),
+    completedAt: r.completed_at,
+    scrollPercent: Number(r.scroll_percent || 0),
+    lastHeadingId: r.last_heading_id,
+    quizScorePct:
+      r.quiz_score_pct !== null && r.quiz_score_pct !== undefined
+        ? Number(r.quiz_score_pct)
+        : null,
+    quizAttempts: Number(r.quiz_attempts || 0),
+    lastQuizzedAt: r.last_quizzed_at,
+    updatedAt: r.updated_at,
+  };
+}
+
+export async function getNoteProgressForRepo(
+  userId: string,
+  repositoryId: string
+): Promise<NoteProgressRecord[]> {
+  const db = getDb();
+  const rows = await db.query<DbNoteProgressRow>(
+    `SELECT * FROM note_progress WHERE user_id = $1 AND repository_id = $2`,
+    [userId, repositoryId]
+  );
+  return rows.map(mapProgressRow);
+}
+
+export async function getNoteProgressItem(
+  userId: string,
+  repositoryId: string,
+  notePath: string
+): Promise<NoteProgressRecord | null> {
+  const db = getDb();
+  const row = await db.get<DbNoteProgressRow>(
+    `SELECT * FROM note_progress WHERE user_id = $1 AND repository_id = $2 AND path = $3`,
+    [userId, repositoryId, notePath]
+  );
+  return row ? mapProgressRow(row) : null;
+}
+
+export async function upsertNoteProgress(params: {
+  userId: string;
+  repositoryId: string;
+  path: string;
+  completed?: boolean;
+  scrollPercent?: number;
+  lastHeadingId?: string | null;
+  quizScorePct?: number;
+}): Promise<NoteProgressRecord> {
+  const db = getDb();
+  const existing = await getNoteProgressItem(
+    params.userId,
+    params.repositoryId,
+    params.path
+  );
+  const now = new Date().toISOString();
+
+  const nextCompleted =
+    params.completed !== undefined
+      ? params.completed
+      : (existing?.completed ?? false);
+  const nextCompletedAt =
+    params.completed !== undefined
+      ? params.completed
+        ? existing?.completedAt || now
+        : null
+      : (existing?.completedAt ?? null);
+  const nextScroll =
+    params.scrollPercent !== undefined
+      ? Math.max(0, Math.min(100, Math.round(params.scrollPercent)))
+      : (existing?.scrollPercent ?? 0);
+  const nextHeading =
+    params.lastHeadingId !== undefined
+      ? params.lastHeadingId
+      : (existing?.lastHeadingId ?? null);
+  const hasQuiz = params.quizScorePct !== undefined;
+  const nextQuizScore = hasQuiz
+    ? Math.max(0, Math.min(100, Math.round(params.quizScorePct!)))
+    : (existing?.quizScorePct ?? null);
+  const nextQuizAttempts = hasQuiz
+    ? (existing?.quizAttempts ?? 0) + 1
+    : (existing?.quizAttempts ?? 0);
+  const nextLastQuizzedAt = hasQuiz ? now : (existing?.lastQuizzedAt ?? null);
+
+  await db.run(
+    `INSERT INTO note_progress (
+       user_id, repository_id, path, completed, completed_at,
+       scroll_percent, last_heading_id, quiz_score_pct, quiz_attempts, last_quizzed_at, updated_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+     ON CONFLICT (user_id, repository_id, path) DO UPDATE SET
+       completed = EXCLUDED.completed,
+       completed_at = EXCLUDED.completed_at,
+       scroll_percent = EXCLUDED.scroll_percent,
+       last_heading_id = EXCLUDED.last_heading_id,
+       quiz_score_pct = EXCLUDED.quiz_score_pct,
+       quiz_attempts = EXCLUDED.quiz_attempts,
+       last_quizzed_at = EXCLUDED.last_quizzed_at,
+       updated_at = EXCLUDED.updated_at`,
+    [
+      params.userId,
+      params.repositoryId,
+      params.path,
+      nextCompleted ? 1 : 0,
+      nextCompletedAt,
+      nextScroll,
+      nextHeading,
+      nextQuizScore,
+      nextQuizAttempts,
+      nextLastQuizzedAt,
+      now,
+    ]
+  );
+
+  return {
+    repositoryId: params.repositoryId,
+    path: params.path,
+    completed: nextCompleted,
+    completedAt: nextCompletedAt,
+    scrollPercent: nextScroll,
+    lastHeadingId: nextHeading,
+    quizScorePct: nextQuizScore,
+    quizAttempts: nextQuizAttempts,
+    lastQuizzedAt: nextLastQuizzedAt,
+    updatedAt: now,
+  };
+}
+
+export async function getReviewDueItems(
+  userId: string,
+  ctx: PrincipalContext,
+  limit = 6
+): Promise<ReviewDueItem[]> {
+  const db = getDb();
+  const rows = await db.query<{
+    repository_id: string;
+    repo_slug: string;
+    repo_name: string;
+    path: string;
+    title: string | null;
+    reading_minutes: number;
+    last_opened_at: string | null;
+    completed: number | null;
+    quiz_score_pct: number | null;
+    last_quizzed_at: string | null;
+    updated_at: string | null;
+  }>(
+    `SELECT n.repository_id, r.slug as repo_slug, r.name as repo_name, n.path,
+            n.title, n.reading_minutes,
+            h.last_opened_at,
+            p.completed, p.quiz_score_pct, p.last_quizzed_at, p.updated_at
+     FROM repo_nodes n
+     INNER JOIN repositories r ON r.id = n.repository_id
+     LEFT JOIN reading_history h ON h.user_id = $1 AND h.repository_id = n.repository_id AND h.path = n.path
+     LEFT JOIN note_progress p ON p.user_id = $1 AND p.repository_id = n.repository_id AND p.path = n.path
+     WHERE n.node_type = 'FILE' AND (h.last_opened_at IS NOT NULL OR p.updated_at IS NOT NULL)
+     LIMIT 60`,
+    [userId]
+  );
+
+  const nowMs = Date.now();
+  const threeDaysMs = 3 * 24 * 60 * 60 * 1000;
+  const candidates: Array<ReviewDueItem & { priority: number }> = [];
+  const ruleCache = new Map<string, Awaited<ReturnType<typeof getAccessRulesForRepo>>>();
+
+  for (const row of rows) {
+    let rules = ruleCache.get(row.repository_id);
+    if (!rules) {
+      rules = await getAccessRulesForRepo(row.repository_id);
+      ruleCache.set(row.repository_id, rules);
+    }
+    if (!evaluatePathAccess(ctx, rules, row.path, "READ").allowed) {
+      continue;
+    }
+
+    const lastActivity =
+      row.last_quizzed_at || row.last_opened_at || row.updated_at || "";
+    const ageMs = lastActivity ? nowMs - new Date(lastActivity).getTime() : 0;
+    const quizPct =
+      row.quiz_score_pct !== null && row.quiz_score_pct !== undefined
+        ? Number(row.quiz_score_pct)
+        : null;
+    const completed = Boolean(row.completed);
+
+    let reason: ReviewDueItem["reason"] | null = null;
+    let priority = 0;
+
+    if (quizPct !== null && quizPct < 75) {
+      reason = "low_mastery";
+      priority = 300 + (75 - quizPct);
+    } else if (ageMs >= threeDaysMs) {
+      reason = "stale";
+      priority = 200 + Math.min(90, Math.floor(ageMs / (24 * 60 * 60 * 1000)));
+    } else if (!completed) {
+      reason = "incomplete";
+      priority = 100;
+    }
+
+    if (reason) {
+      candidates.push({
+        repositoryId: row.repository_id,
+        repoSlug: row.repo_slug,
+        repoName: row.repo_name,
+        path: row.path,
+        title: row.title || row.path.split("/").pop() || row.path,
+        readingMinutes: Number(row.reading_minutes || 1),
+        reason,
+        quizScorePct: quizPct,
+        completed,
+        lastActivityAt: lastActivity,
+        priority,
+      });
+    }
+  }
+
+  candidates.sort((a, b) => b.priority - a.priority);
+  return candidates.slice(0, limit).map(({ priority: _p, ...rest }) => rest);
 }

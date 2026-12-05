@@ -118,6 +118,21 @@ export const SCHEMA_STATEMENTS = [
     last_opened_at TEXT NOT NULL,
     PRIMARY KEY (user_id, repository_id, path)
   )`,
+  `CREATE TABLE IF NOT EXISTS note_progress (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0,
+    completed_at TEXT,
+    scroll_percent INTEGER NOT NULL DEFAULT 0,
+    last_heading_id TEXT,
+    quiz_score_pct INTEGER,
+    quiz_attempts INTEGER NOT NULL DEFAULT 0,
+    last_quizzed_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, repository_id, path)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_progress_user_repo ON note_progress (user_id, repository_id)`,
   `CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
     actor_user_id TEXT,

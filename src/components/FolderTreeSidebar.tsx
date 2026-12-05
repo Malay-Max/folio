@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import type { RepositoryRecord, TreeNode } from "@/lib/types";
+import type { NoteProgressRecord, RepositoryRecord, TreeNode } from "@/lib/types";
 
 interface BookmarkItem {
   repositoryId: string;
@@ -39,6 +39,24 @@ function filterTreeNodes(nodes: TreeNode[], q: string): TreeNode[] {
   return out;
 }
 
+function countFolderProgress(
+  node: TreeNode,
+  progressMap: Record<string, NoteProgressRecord>
+): { completed: number; total: number } {
+  if (node.nodeType === "FILE") {
+    const isDone = Boolean(progressMap[node.path]?.completed);
+    return { completed: isDone ? 1 : 0, total: 1 };
+  }
+  let completed = 0;
+  let total = 0;
+  for (const child of node.children || []) {
+    const sub = countFolderProgress(child, progressMap);
+    completed += sub.completed;
+    total += sub.total;
+  }
+  return { completed, total };
+}
+
 function TreeBranch({
   node,
   repoSlug,
@@ -46,6 +64,7 @@ function TreeBranch({
   pendingPath,
   forceExpand,
   bookmarkedSet,
+  progressMap,
   onToggleBookmark,
   onSelectFile,
   onNavigate,
@@ -57,6 +76,7 @@ function TreeBranch({
   pendingPath?: string | null;
   forceExpand: boolean;
   bookmarkedSet: Set<string>;
+  progressMap: Record<string, NoteProgressRecord>;
   onToggleBookmark: (path: string, title: string) => void;
   onSelectFile?: (path: string) => void;
   onNavigate?: () => void;
@@ -72,6 +92,9 @@ function TreeBranch({
     const isActive = activePath === node.path;
     const isPending = pendingPath === node.path && !isActive;
     const isBookmarked = bookmarkedSet.has(`${repoSlug}:${node.path}`);
+    const prog = progressMap[node.path];
+    const masteryPct = prog?.quizScorePct ?? null;
+    const isCompleted = Boolean(prog?.completed);
     const encoded = node.path
       .split("/")
       .map((s) => encodeURIComponent(s))
@@ -140,6 +163,31 @@ function TreeBranch({
             </span>
           </button>
 
+          {masteryPct !== null && (
+            <span
+              title={`Quiz mastery: ${masteryPct}%`}
+              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
+                masteryPct >= 80
+                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                  : masteryPct >= 50
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                    : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+              }`}
+            >
+              {masteryPct}%
+            </span>
+          )}
+
+          {isCompleted && (
+            <span
+              title="Completed"
+              className="material-symbols-outlined text-[15px] text-emerald-600 shrink-0"
+              style={{ fontVariationSettings: "'FILL' 1" }}
+            >
+              check_circle
+            </span>
+          )}
+
           {isPending ? (
             <span
               aria-label="Loading note"
@@ -158,6 +206,13 @@ function TreeBranch({
       </div>
     );
   }
+
+  const folderStats = useMemo(
+    () => countFolderProgress(node, progressMap),
+    [node, progressMap]
+  );
+  const folderTotal = node.fileCount ?? folderStats.total;
+  const folderCompleted = folderStats.completed;
 
   return (
     <div className="space-y-0.5">
@@ -179,8 +234,14 @@ function TreeBranch({
           {isOpen ? "folder_open" : "folder"}
         </span>
         <span className="truncate">{node.name}</span>
-        <span className="ml-auto font-code-block text-code-block text-on-surface-variant font-normal">
-          {node.fileCount ?? node.children?.length ?? 0}
+        <span
+          className={`ml-auto font-code-block text-code-block font-normal shrink-0 ${
+            folderTotal > 0 && folderCompleted === folderTotal
+              ? "text-emerald-600 font-semibold"
+              : "text-on-surface-variant"
+          }`}
+        >
+          {folderCompleted > 0 ? `${folderCompleted}/${folderTotal}` : folderTotal}
         </span>
       </button>
 
@@ -195,6 +256,7 @@ function TreeBranch({
               pendingPath={pendingPath}
               forceExpand={forceExpand}
               bookmarkedSet={bookmarkedSet}
+              progressMap={progressMap}
               onToggleBookmark={onToggleBookmark}
               onSelectFile={onSelectFile}
               onNavigate={onNavigate}
@@ -229,11 +291,73 @@ export function FolderTreeSidebar({
   const [repoSwitcherOpen, setRepoSwitcherOpen] = useState(false);
   const [localBookmarks, setLocalBookmarks] = useState<BookmarkItem[]>(bookmarks);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
+  const [progressMap, setProgressMap] = useState<Record<string, NoteProgressRecord>>({});
   const treeContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     setLocalBookmarks(bookmarks);
   }, [bookmarks]);
+
+  useEffect(() => {
+    if (!activeRepo?.slug) return;
+    let cancelled = false;
+    fetch(`/api/me/progress?repoSlug=${encodeURIComponent(activeRepo.slug)}`, {
+      cache: "no-store",
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { items?: NoteProgressRecord[] } | null) => {
+        if (cancelled || !data?.items) return;
+        const map: Record<string, NoteProgressRecord> = {};
+        for (const item of data.items) {
+          map[item.path] = item;
+        }
+        setProgressMap(map);
+      })
+      .catch(() => {});
+
+    const onProgressUpdated = (ev: Event) => {
+      const detail = (ev as CustomEvent<{
+        repoSlug?: string;
+        path?: string;
+        completed?: boolean;
+        quizScorePct?: number;
+      }>).detail;
+      if (!detail || detail.repoSlug !== activeRepo.slug || !detail.path) return;
+      const notePath = detail.path;
+      setProgressMap((prev) => {
+        const current = prev[notePath] ?? {
+          repositoryId: activeRepo.id,
+          path: notePath,
+          completed: false,
+          completedAt: null,
+          scrollPercent: 0,
+          lastHeadingId: null,
+          quizScorePct: null,
+          quizAttempts: 0,
+          lastQuizzedAt: null,
+          updatedAt: new Date().toISOString(),
+        };
+        return {
+          ...prev,
+          [notePath]: {
+            ...current,
+            completed:
+              detail.completed !== undefined ? detail.completed : current.completed,
+            quizScorePct:
+              detail.quizScorePct !== undefined
+                ? detail.quizScorePct
+                : current.quizScorePct,
+          },
+        };
+      });
+    };
+
+    window.addEventListener("folio:progress-updated", onProgressUpdated);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("folio:progress-updated", onProgressUpdated);
+    };
+  }, [activeRepo?.id, activeRepo?.slug]);
 
   useEffect(() => {
     setPendingPath(null);
@@ -408,6 +532,7 @@ export function FolderTreeSidebar({
               pendingPath={pendingPath}
               forceExpand={Boolean(filterText.trim())}
               bookmarkedSet={bookmarkedSet}
+              progressMap={progressMap}
               onToggleBookmark={(p, t) => void handleToggleBookmark(p, t)}
               onSelectFile={(p) => setPendingPath(p)}
               onNavigate={onNavigate}

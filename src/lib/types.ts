@@ -130,3 +130,29 @@ export interface SyncJobRecord {
   startedAt: string;
   finishedAt: string | null;
 }
+
+export interface NoteProgressRecord {
+  repositoryId: string;
+  path: string;
+  completed: boolean;
+  completedAt: string | null;
+  scrollPercent: number;
+  lastHeadingId: string | null;
+  quizScorePct: number | null;
+  quizAttempts: number;
+  lastQuizzedAt: string | null;
+  updatedAt: string;
+}
+
+export interface ReviewDueItem {
+  repositoryId: string;
+  repoSlug: string;
+  repoName: string;
+  path: string;
+  title: string;
+  readingMinutes: number;
+  reason: "low_mastery" | "stale" | "incomplete";
+  quizScorePct: number | null;
+  completed: boolean;
+  lastActivityAt: string;
+}
