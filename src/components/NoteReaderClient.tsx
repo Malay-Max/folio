@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useReaderPrefs, ThemeQuickPill } from "./ThemeProvider";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { WorkspaceShell } from "./WorkspaceShell";
+import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
 import type {
   HeadingItem,
   RepositoryRecord,
@@ -440,6 +441,35 @@ export function NoteReaderClient({
 
           {/* Rendered Markdown Study Content */}
           <MarkdownRenderer html={note.html} calloutToggleSignal={calloutSignal} />
+
+          {/* Embedded MockExam Pro Practice Quiz */}
+          {(() => {
+            const toIdArray = (val: unknown): string[] => {
+              if (Array.isArray(val)) {
+                return val.map((v) => String(v).trim()).filter(Boolean);
+              }
+              if (typeof val === "string" && val.trim().length > 0) {
+                return val
+                  .split(",")
+                  .map((s) => s.trim())
+                  .filter(Boolean);
+              }
+              return [];
+            };
+            const subUnitIds = toIdArray(note.frontmatter.mockexam_sub_unit_ids);
+            const unitIds = toIdArray(note.frontmatter.mockexam_unit_ids);
+            if (subUnitIds.length === 0 && unitIds.length === 0) return null;
+            const rawLimit = Number(note.frontmatter.mockexam_limit);
+            const limit =
+              Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : 20;
+            return (
+              <EmbeddedNoteQuiz
+                subUnitIds={subUnitIds}
+                unitIds={unitIds}
+                limit={limit}
+              />
+            );
+          })()}
 
           {/* Sequential Prev / Next Chapter Navigation */}
           {(note.prevNote || note.nextNote) && (

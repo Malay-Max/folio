@@ -117,6 +117,7 @@ export function SettingsClient({
   const [auditLogs] = useState(initialAuditLogs);
 
   const [syncingId, setSyncingId] = useState<string | null>(null);
+  const [copiedWebhookId, setCopiedWebhookId] = useState<string | null>(null);
   const [statusBanner, setStatusBanner] = useState<string | null>(null);
 
   // Add Repo Form State
@@ -722,8 +723,26 @@ export function SettingsClient({
                       Sync Error: {r.lastError}
                     </div>
                   )}
-                  <div className="bg-surface-container-low rounded-lg p-2 text-xs font-code-block text-on-surface-variant truncate">
-                    Webhook: /api/webhooks/git/{r.id}
+                  <div className="bg-surface-container-low rounded-lg p-2 flex items-center justify-between gap-2">
+                    <span className="text-xs font-code-block text-on-surface-variant truncate min-w-0">
+                      Webhook: /api/webhooks/git/{r.id}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        const fullUrl = `${window.location.origin}/api/webhooks/git/${r.id}`;
+                        await navigator.clipboard.writeText(fullUrl).catch(() => {});
+                        setCopiedWebhookId(r.id);
+                        setTimeout(() => setCopiedWebhookId(null), 1500);
+                      }}
+                      className="px-2 py-1 rounded bg-surface-container-lowest hover:bg-surface-container text-primary font-ui-label-sm text-xs flex items-center gap-1 shrink-0 shadow-xs"
+                      title="Copy full webhook URL"
+                    >
+                      <span className="material-symbols-outlined text-[14px]">
+                        {copiedWebhookId === r.id ? "check" : "content_copy"}
+                      </span>
+                      <span>{copiedWebhookId === r.id ? "Copied!" : "Copy"}</span>
+                    </button>
                   </div>
                 </div>
               ))}
