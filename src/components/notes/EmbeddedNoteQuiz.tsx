@@ -228,7 +228,7 @@ export function EmbeddedNoteQuiz({
       Math.round((Date.now() - quizStartRef.current) / 1000)
     );
     const payload = {
-      session_type: "note_embed",
+      session_type: "instant_quiz",
       time_spent_seconds: timeSpentSeconds,
       answers: questions.map((q) => ({
         question_id: q.id,

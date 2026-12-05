@@ -10,7 +10,7 @@ import {
 } from "@/lib/mockexam-embed";
 
 const submitSchema = z.object({
-  session_type: z.string().default("note_embed"),
+  session_type: z.enum(["timed_exam", "instant_quiz"]).default("instant_quiz"),
   time_spent_seconds: z.number().int().min(0).default(0),
   answers: z.array(
     z.object({
