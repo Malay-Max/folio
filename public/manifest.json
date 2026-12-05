@@ -1,0 +1,17 @@
+{
+  "name": "Folio — Study Notes Reader",
+  "short_name": "Folio",
+  "description": "Read-only Markdown study notes reader with KaTeX, Mermaid diagrams, offline reading cache, and practice quizzes.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#f9f9f3",
+  "theme_color": "#0058bc",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

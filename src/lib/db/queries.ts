@@ -10,6 +10,7 @@ import type {
   AccessRuleRecord,
   AuthType,
   HeadingItem,
+  LeaderboardEntry,
   NoteProgressRecord,
   RepoNodeRecord,
   RepositoryRecord,
@@ -759,4 +760,163 @@ export async function getReviewDueItems(
 
   candidates.sort((a, b) => b.priority - a.priority);
   return candidates.slice(0, limit).map(({ priority: _p, ...rest }) => rest);
+}
+
+export async function recordQuizSession(params: {
+  userId: string;
+  repositoryId: string;
+  path: string;
+  questionsAttempted: number;
+  questionsCorrect: number;
+}) {
+  const db = getDb();
+  const attempted = Math.max(0, Math.round(params.questionsAttempted));
+  const correct = Math.max(0, Math.min(attempted, Math.round(params.questionsCorrect)));
+  const accuracyPct = attempted > 0 ? Math.round((correct / attempted) * 100) : 0;
+  await db.run(
+    `INSERT INTO quiz_sessions (id, user_id, repository_id, path, questions_attempted, questions_correct, accuracy_pct, created_at)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      crypto.randomUUID(),
+      params.userId,
+      params.repositoryId,
+      params.path,
+      attempted,
+      correct,
+      accuracyPct,
+      new Date().toISOString(),
+    ]
+  );
+}
+
+export async function getGroupStudyLeaderboard(
+  userId: string,
+  periodDays = 7
+): Promise<{
+  optedIn: boolean;
+  groupNames: string[];
+  entries: LeaderboardEntry[];
+}> {
+  const db = getDb();
+  const me = await db.get<{ preferences: string }>(
+    `SELECT preferences FROM users WHERE id = $1`,
+    [userId]
+  );
+  let myOptIn = false;
+  try {
+    myOptIn = Boolean(JSON.parse(me?.preferences || "{}").leaderboardOptIn);
+  } catch {
+    myOptIn = false;
+  }
+
+  const myGroups = await db.query<{ id: string; name: string }>(
+    `SELECT g.id, g.name
+     FROM groups g
+     INNER JOIN group_members gm ON gm.group_id = g.id
+     WHERE gm.user_id = $1`,
+    [userId]
+  );
+  const groupIds = myGroups.map((g) => g.id);
+  const groupNames = myGroups.map((g) => g.name);
+
+  // Determine peer user IDs (group peers if in any group, otherwise all active users)
+  let candidateUsers: Array<{ id: string; name: string; preferences: string }> = [];
+  if (groupIds.length > 0) {
+    const placeholders = groupIds.map((_, i) => `$${i + 1}`).join(", ");
+    candidateUsers = await db.query<{
+      id: string;
+      name: string;
+      preferences: string;
+    }>(
+      `SELECT DISTINCT u.id, u.name, u.preferences
+       FROM users u
+       INNER JOIN group_members gm ON gm.user_id = u.id
+       WHERE u.status = 'ACTIVE' AND gm.group_id IN (${placeholders})`,
+      groupIds
+    );
+  } else {
+    candidateUsers = await db.query<{
+      id: string;
+      name: string;
+      preferences: string;
+    }>(`SELECT id, name, preferences FROM users WHERE status = 'ACTIVE'`);
+  }
+
+  const optedInUsers = candidateUsers.filter((u) => {
+    try {
+      const prefs = JSON.parse(u.preferences || "{}");
+      return Boolean(prefs.leaderboardOptIn);
+    } catch {
+      return false;
+    }
+  });
+
+  if (optedInUsers.length === 0) {
+    return { optedIn: myOptIn, groupNames, entries: [] };
+  }
+
+  const sinceIso = new Date(
+    Date.now() - periodDays * 24 * 60 * 60 * 1000
+  ).toISOString();
+  const userIds = optedInUsers.map((u) => u.id);
+  const uPlaceholders = userIds.map((_, i) => `$${i + 1}`).join(", ");
+  const dateParamIdx = userIds.length + 1;
+
+  const statsRows = await db.query<{
+    user_id: string;
+    total_attempted: number;
+    total_correct: number;
+    sessions_count: number;
+  }>(
+    `SELECT user_id,
+            COALESCE(SUM(questions_attempted), 0) as total_attempted,
+            COALESCE(SUM(questions_correct), 0) as total_correct,
+            COUNT(*) as sessions_count
+     FROM quiz_sessions
+     WHERE user_id IN (${uPlaceholders}) AND created_at >= $${dateParamIdx}
+     GROUP BY user_id`,
+    [...userIds, sinceIso]
+  );
+
+  const statsMap = new Map<
+    string,
+    { totalAttempted: number; totalCorrect: number; sessionsCount: number }
+  >();
+  for (const r of statsRows) {
+    statsMap.set(r.user_id, {
+      totalAttempted: Number(r.total_attempted || 0),
+      totalCorrect: Number(r.total_correct || 0),
+      sessionsCount: Number(r.sessions_count || 0),
+    });
+  }
+
+  const entries: LeaderboardEntry[] = optedInUsers
+    .map((u) => {
+      const st = statsMap.get(u.id) ?? {
+        totalAttempted: 0,
+        totalCorrect: 0,
+        sessionsCount: 0,
+      };
+      const accuracyPct =
+        st.totalAttempted > 0
+          ? Math.round((st.totalCorrect / st.totalAttempted) * 100)
+          : 0;
+      return {
+        userId: u.id,
+        name: u.name,
+        totalAttempted: st.totalAttempted,
+        totalCorrect: st.totalCorrect,
+        accuracyPct,
+        sessionsCount: st.sessionsCount,
+        isCurrentUser: u.id === userId,
+      };
+    })
+    .sort(
+      (a, b) =>
+        b.totalAttempted - a.totalAttempted ||
+        b.accuracyPct - a.accuracyPct ||
+        a.name.localeCompare(b.name)
+    );
+
+  return { optedIn: myOptIn, groupNames, entries };
 }

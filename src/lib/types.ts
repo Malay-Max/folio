@@ -12,6 +12,7 @@ export interface UserPreferences {
   fontSize: FontSizePref;
   showFrontmatter: boolean;
   showCommitMeta: boolean;
+  leaderboardOptIn?: boolean;
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -21,6 +22,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   fontSize: "md",
   showFrontmatter: true,
   showCommitMeta: true,
+  leaderboardOptIn: false,
 };
 
 export interface UserRecord {
@@ -155,4 +157,25 @@ export interface ReviewDueItem {
   quizScorePct: number | null;
   completed: boolean;
   lastActivityAt: string;
+}
+
+export interface NoteShareRecord {
+  id: string;
+  repositoryId: string;
+  path: string;
+  hasPassword: boolean;
+  expiresAt: string;
+  revokedAt: string | null;
+  viewCount: number;
+  createdAt: string;
+}
+
+export interface LeaderboardEntry {
+  userId: string;
+  name: string;
+  totalAttempted: number;
+  totalCorrect: number;
+  accuracyPct: number;
+  sessionsCount: number;
+  isCurrentUser: boolean;
 }

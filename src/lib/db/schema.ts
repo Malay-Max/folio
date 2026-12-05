@@ -133,6 +133,30 @@ export const SCHEMA_STATEMENTS = [
     PRIMARY KEY (user_id, repository_id, path)
   )`,
   `CREATE INDEX IF NOT EXISTS idx_note_progress_user_repo ON note_progress (user_id, repository_id)`,
+  `CREATE TABLE IF NOT EXISTS note_shares (
+    id TEXT PRIMARY KEY,
+    token_hash TEXT NOT NULL UNIQUE,
+    repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    created_by_user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    password_hash TEXT,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT,
+    view_count INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_note_shares_repo_path ON note_shares (repository_id, path)`,
+  `CREATE TABLE IF NOT EXISTS quiz_sessions (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    questions_attempted INTEGER NOT NULL,
+    questions_correct INTEGER NOT NULL,
+    accuracy_pct INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user_created ON quiz_sessions (user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
     actor_user_id TEXT,

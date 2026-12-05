@@ -271,6 +271,8 @@ export function EmbeddedNoteQuiz({
             repoSlug,
             path: notePath,
             quizScorePct: pct,
+            quizQuestionsAttempted: questions.length,
+            quizQuestionsCorrect: localCorrect,
           }),
         });
         window.dispatchEvent(

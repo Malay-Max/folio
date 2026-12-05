@@ -6,6 +6,7 @@ import { useReaderPrefs, ThemeQuickPill } from "./ThemeProvider";
 import { MarkdownRenderer } from "./MarkdownRenderer";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
+import { NoteShareModal } from "./NoteShareModal";
 import type {
   HeadingItem,
   RepositoryRecord,
@@ -56,6 +57,7 @@ export function NoteReaderClient({
   const { prefs, updatePrefs, cycleFontSize } = useReaderPrefs();
   const [bookmarked, setBookmarked] = useState(note.isBookmarked);
   const [completed, setCompleted] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [calloutSignal, setCalloutSignal] = useState(0);
   const [activeHeading, setActiveHeading] = useState<string>(
     note.headings[0]?.id || ""
@@ -299,6 +301,16 @@ export function NoteReaderClient({
           check_circle
         </span>
         <span>{completed ? "Completed" : "Mark as Completed"}</span>
+      </button>
+
+      {/* Share Single Note */}
+      <button
+        type="button"
+        onClick={() => setShareOpen(true)}
+        className="w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40"
+      >
+        <span className="material-symbols-outlined text-[18px]">share</span>
+        <span>Share Note</span>
       </button>
 
       {/* TOC */}
@@ -672,6 +684,16 @@ export function NoteReaderClient({
           <div className="flex items-center gap-1">
             <button
               type="button"
+              onClick={() => setShareOpen(true)}
+              aria-label="Share note"
+              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                share
+              </span>
+            </button>
+            <button
+              type="button"
               onClick={toggleCompleted}
               aria-label={completed ? "Mark as unread" : "Mark as completed"}
               className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
@@ -787,6 +809,13 @@ export function NoteReaderClient({
           </div>
         </div>
       )}
+
+      <NoteShareModal
+        repoSlug={note.repository.slug}
+        notePath={note.path}
+        open={shareOpen}
+        onClose={() => setShareOpen(false)}
+      />
     </WorkspaceShell>
   );
 }

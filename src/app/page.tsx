@@ -5,6 +5,7 @@ import { getCurrentUser, toPrincipalContext } from "@/lib/auth/session";
 import {
   getAuthorizedRepositoriesWithCounts,
   getAuthorizedTreeForRepo,
+  getGroupStudyLeaderboard,
   getRecentReadingItem,
   getRecentSyncJobs,
   getReviewDueItems,
@@ -12,6 +13,7 @@ import {
 } from "@/lib/db/queries";
 import { LandingView } from "@/components/LandingView";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
+import { GroupLeaderboardCard } from "@/components/GroupLeaderboardCard";
 
 export const dynamic = "force-dynamic";
 
@@ -29,11 +31,12 @@ export default async function HomePage() {
   const treeData = activeRepo
     ? await getAuthorizedTreeForRepo(activeRepo.id, ctx)
     : { tree: [], flatFiles: [], totalFiles: 0 };
-  const [bookmarks, recentNote, syncJobs, reviewDue] = await Promise.all([
+  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard] = await Promise.all([
     getUserBookmarks(user.id, ctx),
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
     getReviewDueItems(user.id, ctx, 6),
+    getGroupStudyLeaderboard(user.id, 7),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -96,17 +99,24 @@ export default async function HomePage() {
           <span className="truncate">Review Due</span>
         </a>
         <a
-          href="#sec-vaults"
+          href="#sec-leaderboard"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
           <span className="font-code-block text-code-block">3.</span>
+          <span className="truncate">Group Leaderboard</span>
+        </a>
+        <a
+          href="#sec-vaults"
+          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        >
+          <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Connected Vaults</span>
         </a>
         <a
           href="#sec-bookmarks"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
-          <span className="font-code-block text-code-block">4.</span>
+          <span className="font-code-block text-code-block">5.</span>
           <span className="truncate">Bookmarked Notes</span>
         </a>
       </nav>
@@ -301,6 +311,13 @@ export default async function HomePage() {
               </div>
             )}
           </section>
+
+          {/* Opt-In Group Study Leaderboard */}
+          <GroupLeaderboardCard
+            initialOptedIn={leaderboard.optedIn}
+            initialGroupNames={leaderboard.groupNames}
+            initialEntries={leaderboard.entries}
+          />
 
           {/* Connected Vaults */}
           <section className="flex flex-col gap-space-sm" id="sec-vaults">

@@ -11,6 +11,7 @@ const prefsSchema = z.object({
   fontSize: z.enum(["sm", "md", "lg"]).optional(),
   showFrontmatter: z.boolean().optional(),
   showCommitMeta: z.boolean().optional(),
+  leaderboardOptIn: z.boolean().optional(),
 });
 
 export async function GET() {

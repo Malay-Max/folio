@@ -7,6 +7,7 @@ import {
   getNoteProgressForRepo,
   getNoteProgressItem,
   getRepositoryBySlug,
+  recordQuizSession,
   upsertNoteProgress,
 } from "@/lib/db/queries";
 import { evaluatePathAccess } from "@/lib/acl/engine";
@@ -18,6 +19,8 @@ const updateProgressSchema = z.object({
   scrollPercent: z.number().min(0).max(100).optional(),
   lastHeadingId: z.string().nullable().optional(),
   quizScorePct: z.number().min(0).max(100).optional(),
+  quizQuestionsAttempted: z.number().int().min(0).optional(),
+  quizQuestionsCorrect: z.number().int().min(0).optional(),
 });
 
 export async function GET(req: NextRequest) {
@@ -80,6 +83,19 @@ export async function POST(req: NextRequest) {
     lastHeadingId: parsed.data.lastHeadingId,
     quizScorePct: parsed.data.quizScorePct,
   });
+
+  if (
+    parsed.data.quizQuestionsAttempted !== undefined &&
+    parsed.data.quizQuestionsAttempted > 0
+  ) {
+    await recordQuizSession({
+      userId: user.id,
+      repositoryId: repo.id,
+      path: parsed.data.path,
+      questionsAttempted: parsed.data.quizQuestionsAttempted,
+      questionsCorrect: parsed.data.quizQuestionsCorrect ?? 0,
+    });
+  }
 
   return NextResponse.json({ item });
 }

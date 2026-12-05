@@ -4,6 +4,7 @@ import "./globals.css";
 import { ensureBootstrapped } from "@/lib/db/seed";
 import { getCurrentUser } from "@/lib/auth/session";
 import { ThemeProvider } from "@/components/ThemeProvider";
+import { PwaRegister } from "@/components/PwaRegister";
 
 const inter = Inter({
   subsets: ["latin"],
@@ -24,6 +25,12 @@ export const metadata: Metadata = {
   title: "Folio — Study Notes Reader",
   description:
     "Strictly read-only, responsive Markdown study notes browser with KaTeX, Mermaid diagrams, exact folder trees, and granular path-based RBAC.",
+  manifest: "/manifest.json",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "default",
+    title: "Folio",
+  },
   icons: {
     icon: "/icon.svg",
   },
@@ -33,6 +40,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: "#0058bc",
 };
 
 export default async function RootLayout({
@@ -56,6 +64,7 @@ export default async function RootLayout({
           initialPrefs={user?.preferences}
           isAuthenticated={Boolean(user)}
         >
+          <PwaRegister />
           {children}
         </ThemeProvider>
       </body>
