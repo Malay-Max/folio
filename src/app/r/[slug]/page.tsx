@@ -52,11 +52,22 @@ export default async function RepoRootPage({
   // Empty repo fallback
   return (
     <div className="min-h-screen bg-surface flex items-center justify-center p-6">
-      <div className="bg-surface-container-lowest rounded-xl p-8 border border-outline-variant/40 text-center space-y-2 max-w-md">
+      <div className="bg-surface-container-lowest rounded-xl p-8 border border-outline-variant/40 text-center space-y-3 max-w-md shadow-sm">
         <h1 className="font-headline-md text-on-surface">{repo.name}</h1>
         <p className="font-body-sm text-on-surface-variant">
           No readable notes are indexed or permitted in this repository ({repos.length} vaults).
         </p>
+        {repo.syncStatus === "ERROR" && repo.lastError && (
+          <div className="p-3 rounded-lg bg-error-container text-on-error-container text-xs font-mono text-left break-words">
+            Sync Error: {repo.lastError}
+          </div>
+        )}
+        <a
+          href="/settings"
+          className="inline-block px-4 py-2 rounded-lg bg-primary text-on-primary font-ui-label-md text-sm"
+        >
+          Check Vault Settings
+        </a>
       </div>
     </div>
   );

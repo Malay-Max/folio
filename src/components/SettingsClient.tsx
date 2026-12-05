@@ -213,7 +213,15 @@ export function SettingsClient({
     setRepoSlug("");
     setRepoUrl("");
     setRepoCreds("");
-    setStatusBanner(`Repository "${repoName}" connected and synced!`);
+    if (data.syncResult && !data.syncResult.ok) {
+      setStatusBanner(
+        `Vault "${repoName}" added, but sync failed: ${data.syncResult.error || "Unknown Git error"}`
+      );
+    } else {
+      setStatusBanner(
+        `Repository "${repoName}" connected and synced (${data.syncResult?.filesChanged ?? 0} files indexed)!`
+      );
+    }
     const listRes = await fetch("/api/admin/repos");
     if (listRes.ok) {
       const listData = await listRes.json();
@@ -672,22 +680,48 @@ export function SettingsClient({
                         </p>
                       </div>
                     </div>
-                    <button
-                      type="button"
-                      disabled={syncingId === r.id}
-                      onClick={() => void handleSyncRepo(r.id)}
-                      className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container font-ui-label-sm text-primary flex items-center gap-1 shrink-0"
-                    >
-                      <span
-                        className={`material-symbols-outlined text-[15px] ${
-                          syncingId === r.id ? "animate-spin" : ""
-                        }`}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        disabled={syncingId === r.id}
+                        onClick={() => void handleSyncRepo(r.id)}
+                        className="px-2.5 py-1 rounded-lg bg-surface-container-low hover:bg-surface-container font-ui-label-sm text-primary flex items-center gap-1 shrink-0"
                       >
-                        sync
-                      </span>
-                      <span>Sync</span>
-                    </button>
+                        <span
+                          className={`material-symbols-outlined text-[15px] ${
+                            syncingId === r.id ? "animate-spin" : ""
+                          }`}
+                        >
+                          sync
+                        </span>
+                        <span>Sync</span>
+                      </button>
+                      {isSuperAdmin && (
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const res = await fetch(`/api/admin/repos?id=${encodeURIComponent(r.id)}`, {
+                              method: "DELETE",
+                            });
+                            if (res.ok) {
+                              setRepos((prev) => prev.filter((item) => item.id !== r.id));
+                              setStatusBanner(`Removed vault "${r.name}".`);
+                              router.refresh();
+                            }
+                          }}
+                          className="px-2 py-1 rounded-lg bg-error-container/70 hover:bg-error-container text-on-error-container font-ui-label-sm shrink-0"
+                          title="Remove vault"
+                        >
+                          Delete
+                        </button>
+                      )}
+                    </div>
                   </div>
+                  {r.syncStatus === "ERROR" && r.lastError && (
+                    <div className="p-2 rounded-lg bg-error-container text-on-error-container text-xs font-mono break-words">
+                      Sync Error: {r.lastError}
+                    </div>
+                  )}
                   <div className="bg-surface-container-low rounded-lg p-2 text-xs font-code-block text-on-surface-variant truncate">
                     Webhook: /api/webhooks/git/{r.id}
                   </div>
