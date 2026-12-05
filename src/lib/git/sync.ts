@@ -247,8 +247,13 @@ export async function syncRepository(
 
     let pathsToUpsert: string[] = [];
     let pathsToDelete: string[] = [];
+    let fullRescan = false;
 
-    if (prevSha && hasIndexedNodes && prevSha !== headSha) {
+    if (triggerType === "MANUAL" || !prevSha || !hasIndexedNodes) {
+      pathsToUpsert = walkFilesInCheckout(checkoutDir, ignoreGlobs);
+      changedCount = pathsToUpsert.length;
+      fullRescan = true;
+    } else if (prevSha !== headSha) {
       try {
         const diffRaw = await git.diff([
           "--name-status",
@@ -276,19 +281,15 @@ export async function syncRepository(
           }
         }
         changedCount = pathsToUpsert.length + pathsToDelete.length;
+        fullRescan = false;
       } catch {
         // Fallback to full re-index if shallow history lacks prevSha
         pathsToUpsert = walkFilesInCheckout(checkoutDir, ignoreGlobs);
         pathsToDelete = [];
         changedCount = pathsToUpsert.length;
+        fullRescan = true;
       }
-    } else if (!hasIndexedNodes || prevSha !== headSha) {
-      pathsToUpsert = walkFilesInCheckout(checkoutDir, ignoreGlobs);
-      changedCount = pathsToUpsert.length;
     }
-
-    const fullRescan =
-      !prevSha || !hasIndexedNodes || (pathsToDelete.length === 0 && pathsToUpsert.length > 0 && prevSha !== headSha && changedCount === pathsToUpsert.length);
 
     await db.transaction(async (tx) => {
       if (fullRescan) {
