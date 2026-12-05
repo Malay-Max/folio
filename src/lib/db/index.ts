@@ -90,26 +90,33 @@ class PostgresAdapter implements DbClient {
   dialect: DbDialect = "postgres";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   private pool: any;
-  private readyPromise: Promise<void>;
+  private readyPromise: Promise<void> | null = null;
 
-  constructor(connectionString: string) {
+  constructor(poolConfig: Record<string, unknown>) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { Pool } = require("pg");
-    this.pool = new Pool({ connectionString });
-    this.readyPromise = this.init();
+    this.pool = new Pool(poolConfig);
   }
 
-  private async init() {
-    for (const stmt of SCHEMA_STATEMENTS) {
-      await this.pool.query(stmt);
+  private ensureReady(): Promise<void> {
+    if (!this.readyPromise) {
+      this.readyPromise = (async () => {
+        for (const stmt of SCHEMA_STATEMENTS) {
+          await this.pool.query(stmt);
+        }
+      })().catch((err) => {
+        this.readyPromise = null;
+        throw err;
+      });
     }
+    return this.readyPromise;
   }
 
   async query<T = Record<string, unknown>>(
     sql: string,
     params: unknown[] = []
   ): Promise<T[]> {
-    await this.readyPromise;
+    await this.ensureReady();
     const res = await this.pool.query(sql, params);
     return res.rows as T[];
   }
@@ -123,12 +130,12 @@ class PostgresAdapter implements DbClient {
   }
 
   async run(sql: string, params: unknown[] = []): Promise<void> {
-    await this.readyPromise;
+    await this.ensureReady();
     await this.pool.query(sql, params);
   }
 
   async transaction<T>(fn: (tx: DbClient) => Promise<T>): Promise<T> {
-    await this.readyPromise;
+    await this.ensureReady();
     const client = await this.pool.connect();
     try {
       await client.query("BEGIN");
@@ -163,9 +170,19 @@ let cachedDb: DbClient | null = null;
 
 export function getDb(): DbClient {
   if (cachedDb) return cachedDb;
+  const pgHost = process.env.PGHOST;
   const dbUrl = process.env.DATABASE_URL || "";
-  if (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")) {
-    cachedDb = new PostgresAdapter(dbUrl);
+
+  if (pgHost) {
+    cachedDb = new PostgresAdapter({
+      host: pgHost,
+      port: Number(process.env.PGPORT || 5432),
+      user: process.env.PGUSER || "folio",
+      password: process.env.PGPASSWORD || "",
+      database: process.env.PGDATABASE || "folio",
+    });
+  } else if (dbUrl.startsWith("postgres://") || dbUrl.startsWith("postgresql://")) {
+    cachedDb = new PostgresAdapter({ connectionString: dbUrl });
   } else {
     const sqlitePath =
       process.env.SQLITE_DB_PATH ||

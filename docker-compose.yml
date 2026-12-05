@@ -7,7 +7,11 @@ services:
       - "3000"
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgres://folio:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}@postgres:5432/folio
+      PGHOST: postgres
+      PGPORT: "5432"
+      PGUSER: folio
+      PGPASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      PGDATABASE: folio
       APP_BASE_URL: ${APP_BASE_URL:?Set APP_BASE_URL in .env}
       AUTH_SECRET: ${AUTH_SECRET:?Set AUTH_SECRET in .env}
       APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?Set APP_ENCRYPTION_KEY in .env}
