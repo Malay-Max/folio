@@ -709,32 +709,24 @@ export function NoteReaderClient({
                 check_circle
               </span>
             </button>
-            <button
-              type="button"
-              onClick={() => setCalloutSignal((s) => s + 1)}
-              aria-label="Toggle all flashcards"
-              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-tertiary hover:bg-surface-container"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                psychology
-              </span>
-            </button>
-            <button
-              type="button"
-              aria-label="Decrease reading size"
-              onClick={() => cycleFontSize("dec")}
-              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-on-surface font-ui-label-md"
-            >
-              A-
-            </button>
-            <button
-              type="button"
-              aria-label="Increase reading size"
-              onClick={() => cycleFontSize("inc")}
-              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-on-surface font-ui-label-md"
-            >
-              A+
-            </button>
+            <div className="w-11 h-11 flex flex-col gap-0.5">
+              <button
+                type="button"
+                aria-label="Increase reading size"
+                onClick={() => cycleFontSize("inc")}
+                className="w-full flex-1 flex items-center justify-center rounded-md bg-surface-container-low text-on-surface-variant hover:text-on-surface text-[11px] font-semibold leading-none"
+              >
+                A+
+              </button>
+              <button
+                type="button"
+                aria-label="Decrease reading size"
+                onClick={() => cycleFontSize("dec")}
+                className="w-full flex-1 flex items-center justify-center rounded-md bg-surface-container-low text-on-surface-variant hover:text-on-surface text-[11px] font-semibold leading-none"
+              >
+                A-
+              </button>
+            </div>
             <button
               type="button"
               aria-label="Bookmark note"
