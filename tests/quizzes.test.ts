@@ -6,6 +6,7 @@ process.env.SQLITE_DB_PATH = ":memory:";
 
 import { getDb } from "../src/lib/db";
 import { isValidAdminApiToken } from "../src/lib/auth/api-token";
+import { isPathExcludedByFolders } from "../src/lib/acl/engine";
 import { computeNextSm2State } from "../src/lib/quiz/sm2";
 import {
   buildCustomPracticeSession,
@@ -367,5 +368,13 @@ describe("Native Folio Quiz Database & API helpers", () => {
     expect(custom.selectedNotes).toHaveLength(1);
     expect(custom.totalAvailable).toBe(2);
     expect(custom.returnedCount).toBe(1);
+  });
+
+  it("excludes configured folders like assets and templates from tree and search", () => {
+    const excluded = ["assets", "templates", "08 Archive"];
+    expect(isPathExcludedByFolders("MPPSC/assets/map.png", excluded)).toBe(true);
+    expect(isPathExcludedByFolders("templates/daily.md", excluded)).toBe(true);
+    expect(isPathExcludedByFolders("08 Archive/old.md", excluded)).toBe(true);
+    expect(isPathExcludedByFolders("MPPSC/01 - Intro.md", excluded)).toBe(false);
   });
 });

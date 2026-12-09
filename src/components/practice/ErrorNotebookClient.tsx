@@ -166,7 +166,7 @@ export function ErrorNotebookClient({
 
           <Link
             href="/"
-            className="px-3.5 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-low hover:bg-surface-container text-xs font-medium text-on-surface"
+            className="hidden md:inline-flex px-3.5 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-low hover:bg-surface-container text-xs font-medium text-on-surface"
           >
             ← Study Home
           </Link>

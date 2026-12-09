@@ -7,7 +7,7 @@ import { usePathname } from "next/navigation";
 export function MobileBottomNav() {
   const pathname = usePathname();
   const items = [
-    { href: "/library", label: "Library", icon: "menu_book", match: (p: string) => p.startsWith("/library") || p.startsWith("/r/") },
+    { href: "/", label: "Home", icon: "home", match: (p: string) => p === "/" },
     { href: "/bookmarks", label: "Bookmarks", icon: "bookmark", match: (p: string) => p.startsWith("/bookmarks") },
     { href: "/search", label: "Search", icon: "search", match: (p: string) => p.startsWith("/search") },
     { href: "/settings", label: "Settings", icon: "settings", match: (p: string) => p.startsWith("/settings") },

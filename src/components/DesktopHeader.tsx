@@ -113,17 +113,8 @@ export function DesktopHeader({
             </button>
           </div>
 
-          {/* Right: Mobile Search Icon + Profile Dropdown */}
+          {/* Right: Profile Dropdown */}
           <div className="flex items-center gap-1 md:gap-space-md shrink-0 relative">
-            <button
-              type="button"
-              aria-label="Search notes"
-              onClick={() => setCmdOpen(true)}
-              className="md:hidden w-11 h-11 flex items-center justify-center rounded-lg text-on-surface hover:bg-surface-container-low"
-            >
-              <span className="material-symbols-outlined">search</span>
-            </button>
-
             <div className="h-5 w-px bg-surface-container-highest hidden sm:block" />
 
             <button
@@ -163,30 +154,6 @@ export function DesktopHeader({
                     {user.email}
                   </div>
                 </div>
-                <Link
-                  href="/"
-                  onClick={() => setMenuOpen(false)}
-                  className={`flex items-center gap-space-sm px-space-sm py-space-xs rounded-lg font-ui-label-md transition-colors ${
-                    pathname === "/"
-                      ? "bg-primary-fixed text-on-primary-fixed font-semibold"
-                      : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px]">home</span>
-                  <span>Study Home</span>
-                </Link>
-                <Link
-                  href="/bookmarks"
-                  onClick={() => setMenuOpen(false)}
-                  className={`flex items-center gap-space-sm px-space-sm py-space-xs rounded-lg font-ui-label-md transition-colors ${
-                    pathname === "/bookmarks"
-                      ? "bg-primary-fixed text-on-primary-fixed font-semibold"
-                      : "text-on-surface-variant hover:bg-surface-container-low hover:text-on-surface"
-                  }`}
-                >
-                  <span className="material-symbols-outlined text-[18px]">bookmark</span>
-                  <span>Bookmarks</span>
-                </Link>
                 <Link
                   href="/settings"
                   onClick={() => setMenuOpen(false)}

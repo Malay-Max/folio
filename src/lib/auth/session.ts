@@ -120,6 +120,9 @@ export function toPrincipalContext(user: UserRecord | null): PrincipalContext {
     systemRole: user.systemRole,
     groupIds: user.groupIds,
     isAuthenticated: true,
+    excludedFolders:
+      user.preferences.excludedFolders ??
+      DEFAULT_USER_PREFERENCES.excludedFolders,
   };
 }
 

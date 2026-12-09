@@ -1,7 +1,8 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import { DesktopHeader } from "./DesktopHeader";
 import { MobileBottomNav } from "./MobileNav";
 import { FolderTreeSidebar } from "./FolderTreeSidebar";
@@ -40,6 +41,8 @@ export function WorkspaceShell({
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const showReturnHome = pathname !== "/";
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [updatedSha, setUpdatedSha] = useState<string | null>(null);
   const [dismissedSha, setDismissedSha] = useState<string | null>(null);
@@ -146,9 +149,18 @@ export function WorkspaceShell({
         </main>
 
         {/* 3. RIGHT PANE (Detached Island on Desktop >= 1280px) or symmetrical balance spacer */}
-        {rightPane ? (
+        {rightPane || showReturnHome ? (
           <aside className="hidden xl:flex w-72 xl:w-80 shrink-0 h-full min-h-0 flex-col pt-space-lg pr-space-md pb-space-lg overflow-y-auto gf-scroll bg-surface">
             <div className="bg-surface-container-lowest rounded-xl border border-outline-variant/40 shadow-sm p-space-md space-y-space-md">
+              {showReturnHome && (
+                <Link
+                  href="/"
+                  className="w-full flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl bg-primary-fixed/60 hover:bg-primary-fixed text-on-primary-fixed font-ui-label-md text-xs font-semibold transition-colors"
+                >
+                  <span className="material-symbols-outlined text-[18px]">home</span>
+                  <span>Return to Home</span>
+                </Link>
+              )}
               {rightPane}
             </div>
           </aside>

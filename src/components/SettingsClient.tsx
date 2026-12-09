@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useReaderPrefs, ThemeQuickPill } from "./ThemeProvider";
 import { AppSelect } from "./AppSelect";
+import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
 import type {
   AccessRuleRecord,
   RepositoryRecord,
@@ -105,6 +106,18 @@ export function SettingsClient({
 }) {
   const router = useRouter();
   const { prefs, updatePrefs } = useReaderPrefs();
+  const [excludeInput, setExcludeInput] = useState("");
+  const excludedFolders =
+    prefs.excludedFolders ?? DEFAULT_USER_PREFERENCES.excludedFolders ?? [];
+
+  const updateExcludedFolders = async (next: string[]) => {
+    const cleaned = Array.from(
+      new Set(next.map((s) => s.trim()).filter(Boolean))
+    );
+    await updatePrefs({ excludedFolders: cleaned });
+    setStatusBanner("Excluded folders updated for navigation & search.");
+    router.refresh();
+  };
   const isAdmin =
     user.systemRole === "SUPER_ADMIN" || user.systemRole === "REPO_ADMIN";
   const isSuperAdmin = user.systemRole === "SUPER_ADMIN";
@@ -369,13 +382,13 @@ export function SettingsClient({
       <div className="flex items-center justify-between flex-wrap gap-space-md" id="sec-vault">
         <div className="flex flex-col gap-space-xs">
           <div className="flex items-center gap-space-xs text-on-surface-variant font-ui-label-sm">
-            <Link href="/" className="hover:text-primary flex items-center gap-1">
+            <Link href="/" className="hidden md:inline-flex hover:text-primary items-center gap-1">
               <span className="material-symbols-outlined text-[16px]">
                 arrow_back
               </span>
               <span>Study Home</span>
             </Link>
-            <span>/</span>
+            <span className="hidden md:inline">/</span>
             <span className="text-on-surface font-semibold">
               Settings {isAdmin ? "& ACL Studio" : ""}
             </span>
@@ -503,6 +516,74 @@ export function SettingsClient({
               ))}
             </div>
           </div>
+        </div>
+
+        {/* Excluded Folders for Navigation & Search */}
+        <div className="pt-space-sm border-t border-outline-variant/30 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <label className="block font-ui-label-sm uppercase text-on-surface-variant font-semibold">
+                Excluded Folders (Navigation &amp; Search)
+              </label>
+              <p className="text-xs text-on-surface-variant">
+                Hide helper folders like <code className="font-mono">assets</code> or{" "}
+                <code className="font-mono">templates</code> from the sidebar tree and search results.
+              </p>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {excludedFolders.map((folder) => (
+              <span
+                key={folder}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container text-xs font-mono text-on-surface border border-outline-variant/40"
+              >
+                <span>{folder}</span>
+                <button
+                  type="button"
+                  aria-label={`Remove ${folder}`}
+                  onClick={() =>
+                    void updateExcludedFolders(
+                      excludedFolders.filter((f) => f !== folder)
+                    )
+                  }
+                  className="text-on-surface-variant hover:text-error leading-none"
+                >
+                  ×
+                </button>
+              </span>
+            ))}
+            {excludedFolders.length === 0 && (
+              <span className="text-xs text-on-surface-variant italic">
+                No folders excluded.
+              </span>
+            )}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = excludeInput.trim();
+              if (!val) return;
+              setExcludeInput("");
+              void updateExcludedFolders([...excludedFolders, val]);
+            }}
+            className="flex flex-wrap items-center gap-2"
+          >
+            <input
+              type="text"
+              value={excludeInput}
+              onChange={(e) => setExcludeInput(e.target.value)}
+              placeholder="Folder name or path (e.g. templates, 08 Archive)"
+              className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+            />
+            <button
+              type="submit"
+              className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90"
+            >
+              Add Folder
+            </button>
+          </form>
         </div>
       </section>
 

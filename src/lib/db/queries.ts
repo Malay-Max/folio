@@ -4,6 +4,7 @@ import {
   buildPrunedTree,
   evaluatePathAccess,
   flattenAuthorizedFiles,
+  isPathExcludedByFolders,
   type PrincipalContext,
 } from "@/lib/acl/engine";
 import type {
@@ -251,7 +252,8 @@ export async function getAuthorizedTreeForRepo(
 export async function searchAuthorizedNotes(
   ctx: PrincipalContext,
   queryStr: string,
-  repoSlugFilter?: string
+  repoSlugFilter?: string,
+  limit?: number
 ) {
   const db = getDb();
   const q = queryStr.trim().toLowerCase();
@@ -279,11 +281,14 @@ export async function searchAuthorizedNotes(
   for (const repo of filteredRepos) {
     const rules = await getAccessRulesForRepo(repo.id);
     const fileRows = await db.query<DbNodeRow>(
-      `SELECT * FROM repo_nodes WHERE repository_id = $1 AND node_type = 'FILE'`,
+      `SELECT * FROM repo_nodes
+       WHERE repository_id = $1 AND node_type = 'FILE'
+       ORDER BY COALESCE(last_commit_at, '') DESC, path ASC`,
       [repo.id]
     );
 
     for (const row of fileRows) {
+      if (isPathExcludedByFolders(row.path, ctx.excludedFolders)) continue;
       const evalRes = evaluatePathAccess(ctx, rules, row.path, "READ");
       if (!evalRes.allowed) continue;
 
@@ -326,6 +331,10 @@ export async function searchAuthorizedNotes(
         diagramCount: Number(row.diagram_count || 0),
         extension: row.extension,
       });
+
+      if (limit && hits.length >= limit) {
+        return hits;
+      }
     }
   }
 

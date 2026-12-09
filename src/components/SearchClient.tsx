@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 
 export interface SearchHitItem {
@@ -25,13 +25,48 @@ export function SearchClient({
   initialResults: SearchHitItem[];
 }) {
   const [query, setQuery] = useState("");
+  const [results, setResults] = useState<SearchHitItem[]>(initialResults);
+  const [searching, setSearching] = useState(false);
   const [filter, setFilter] = useState<"all" | "equations" | "diagrams" | "code">(
     "all"
   );
 
+  useEffect(() => {
+    const trimmed = query.trim();
+    if (!trimmed) {
+      setResults(initialResults);
+      setSearching(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = window.setTimeout(async () => {
+      setSearching(true);
+      try {
+        const res = await fetch(
+          `/api/search?q=${encodeURIComponent(trimmed)}`,
+          { signal: controller.signal, cache: "no-store" }
+        );
+        if (res.ok) {
+          const data = (await res.json()) as { results: SearchHitItem[] };
+          setResults(data.results || []);
+        }
+      } catch {
+        // ignore abort or transient errors
+      } finally {
+        setSearching(false);
+      }
+    }, 200);
+
+    return () => {
+      window.clearTimeout(timer);
+      controller.abort();
+    };
+  }, [initialResults, query]);
+
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return initialResults.filter((item) => {
+    return results.filter((item) => {
       if (filter === "equations" && item.equationCount === 0) return false;
       if (filter === "diagrams" && item.diagramCount === 0) return false;
       if (
@@ -46,7 +81,7 @@ export function SearchClient({
         .toLowerCase()
         .includes(q);
     });
-  }, [initialResults, query, filter]);
+  }, [results, query, filter]);
 
   return (
     <div className="px-4 md:px-space-lg py-space-md md:py-space-lg flex justify-center">
@@ -102,7 +137,11 @@ export function SearchClient({
 
       <div className="flex items-center justify-between">
         <span className="font-ui-label-sm text-on-surface-variant uppercase">
-          {filtered.length} Authorized Result{filtered.length === 1 ? "" : "s"}
+          {searching
+            ? "Searching..."
+            : query.trim()
+              ? `${filtered.length} Authorized Result${filtered.length === 1 ? "" : "s"}`
+              : `Latest ${filtered.length} Notes`}
         </span>
         <span className="font-ui-label-sm text-tertiary">ACL-Scoped</span>
       </div>

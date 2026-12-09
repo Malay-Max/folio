@@ -25,7 +25,7 @@ export default async function SearchPage() {
       ? getAuthorizedTreeForRepo(activeRepo.id, ctx)
       : Promise.resolve({ tree: [], flatFiles: [], totalFiles: 0 }),
     getUserBookmarks(user.id, ctx),
-    searchAuthorizedNotes(ctx, ""),
+    searchAuthorizedNotes(ctx, "", undefined, 15),
   ]);
 
   const totalAccessibleNotes = repos.reduce(

@@ -115,20 +115,6 @@ export default async function HomePage() {
           <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Group Leaderboard</span>
         </a>
-        <a
-          href="#sec-vaults"
-          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
-        >
-          <span className="font-code-block text-code-block">5.</span>
-          <span className="truncate">Connected Vaults</span>
-        </a>
-        <a
-          href="#sec-bookmarks"
-          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
-        >
-          <span className="font-code-block text-code-block">6.</span>
-          <span className="truncate">Bookmarked Notes</span>
-        </a>
       </nav>
 
       <div className="bg-surface-container-lowest p-space-sm rounded-xl shadow-sm space-y-space-xs border border-outline-variant/30">
@@ -331,117 +317,6 @@ export default async function HomePage() {
             initialGroupNames={leaderboard.groupNames}
             initialEntries={leaderboard.entries}
           />
-
-          {/* Connected Vaults */}
-          <section className="flex flex-col gap-space-sm" id="sec-vaults">
-            <div className="flex items-center justify-between">
-              <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                Connected Vaults
-              </h2>
-              <span className="font-ui-label-sm text-ui-label-sm text-secondary bg-secondary-fixed px-2 py-0.5 rounded-full">
-                {repos.length} Active
-              </span>
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-space-md items-stretch">
-              {repos.map((r) => (
-                <Link
-                  key={r.id}
-                  href={`/r/${encodeURIComponent(r.slug)}`}
-                  className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant/40 hover:border-primary/40 flex items-center justify-between gap-space-sm transition-colors"
-                >
-                  <div className="flex items-center gap-space-sm min-w-0">
-                    <div className="w-10 h-10 rounded-lg bg-primary-fixed flex items-center justify-center shrink-0">
-                      <span
-                        className="material-symbols-outlined text-on-primary-fixed text-[20px]"
-                        style={{ fontVariationSettings: "'FILL' 1" }}
-                      >
-                        inventory_2
-                      </span>
-                    </div>
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-ui-label-md text-ui-label-md text-on-surface font-semibold truncate">
-                        {r.name}
-                      </span>
-                      <span className="font-code-block text-code-block text-on-surface-variant">
-                        #{r.branch} • {r.accessibleNoteCount} notes
-                      </span>
-                    </div>
-                  </div>
-                  <span className="px-space-sm py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed font-ui-label-sm text-ui-label-sm shrink-0">
-                    {r.syncStatus === "ERROR" ? "Error" : "Synced"}
-                  </span>
-                </Link>
-              ))}
-            </div>
-          </section>
-
-          {/* Bookmarked Study Notes */}
-          <section className="flex flex-col gap-space-sm" id="sec-bookmarks">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-space-xs">
-                <span
-                  className="material-symbols-outlined text-primary text-[20px]"
-                  style={{ fontVariationSettings: "'FILL' 1" }}
-                >
-                  bookmarks
-                </span>
-                <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                  Bookmarked Study Notes
-                </h2>
-              </div>
-              <Link
-                href="/bookmarks"
-                className="font-ui-label-sm text-ui-label-sm text-primary hover:underline"
-              >
-                View all ({bookmarks.length})
-              </Link>
-            </div>
-            {bookmarks.length === 0 ? (
-              <div className="bg-surface-container-lowest rounded-xl p-6 border border-outline-variant/40 text-center text-on-surface-variant font-body-sm">
-                No bookmarks yet. Tap the bookmark icon inside any note to pin it here.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-space-md items-stretch">
-                {bookmarks.slice(0, 6).map((bm) => {
-                  const encoded = bm.path
-                    .split("/")
-                    .map((s) => encodeURIComponent(s))
-                    .join("/");
-                  return (
-                    <Link
-                      key={`${bm.repositoryId}-${bm.path}`}
-                      href={`/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`}
-                      className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant/40 hover:border-primary/40 flex flex-col justify-between gap-space-sm transition-colors h-full"
-                    >
-                      <div className="flex flex-col gap-space-xs">
-                        <div className="flex items-center justify-between gap-space-xs">
-                          <span className="font-ui-label-sm text-ui-label-sm text-primary truncate">
-                            {bm.parentPath || bm.repoSlug}
-                          </span>
-                          <span
-                            className="material-symbols-outlined text-primary text-[18px] shrink-0"
-                            style={{ fontVariationSettings: "'FILL' 1" }}
-                          >
-                            bookmark
-                          </span>
-                        </div>
-                        <h3 className="font-headline-sm text-headline-sm text-on-surface">
-                          {bm.title}
-                        </h3>
-                        <p className="font-body-sm text-body-sm text-on-surface-variant line-clamp-2">
-                          {bm.excerpt}
-                        </p>
-                      </div>
-                      <div className="flex items-center justify-between pt-space-xs border-t border-outline-variant/30 font-ui-label-sm text-ui-label-sm text-on-surface-variant tabular-nums">
-                        <span>{bm.subject || bm.repoSlug}</span>
-                        <span>{bm.readingMinutes} min</span>
-                      </div>
-                    </Link>
-                  );
-                })}
-              </div>
-            )}
-          </section>
         </div>
       </div>
     </WorkspaceShell>

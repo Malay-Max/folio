@@ -10,10 +10,11 @@ import {
 import {
   buildPrunedTree,
   evaluatePathAccess,
+  isPathExcludedByFolders,
   type PrincipalContext,
 } from "@/lib/acl/engine";
 import { computeNextSm2State } from "@/lib/quiz/sm2";
-import type { TreeNode } from "@/lib/types";
+import type { RepoNodeRecord, TreeNode } from "@/lib/types";
 
 function toIdArray(val: unknown): string[] {
   if (Array.isArray(val)) {
@@ -68,82 +69,102 @@ export async function getAuthorizedQuizNotesTrees(
   ctx: PrincipalContext
 ): Promise<{ repos: QuizRepoTree[] }> {
   const db = getDb();
-  const [repos, topicRows, unitRows] = await Promise.all([
+  const [repos, topicRows] = await Promise.all([
     getAuthorizedRepositoriesWithCounts(ctx),
     db.query<{ topic_id: string; unit_id: string; cnt: number }>(
       `SELECT topic_id, unit_id, COUNT(*) as cnt FROM quiz_questions GROUP BY topic_id, unit_id`
     ),
-    db.query<{ id: string; topic_id: string }>(
-      `SELECT id, topic_id FROM quiz_questions`
-    ),
   ]);
 
-  // Build exact count maps (by topic and by unit) without double-counting overlapping IDs
-  const questionIdsByTopic = new Map<string, string[]>();
-  const questionIdsByUnit = new Map<string, string[]>();
+  // Fast O(topics) count maps without scanning quiz_questions rows
+  const countByTopic = new Map<string, number>();
+  const topicsByUnit = new Map<string, Set<string>>();
   for (const r of topicRows) {
-    // Keep reference to ensure maps exist
-    if (!questionIdsByTopic.has(r.topic_id)) {
-      questionIdsByTopic.set(r.topic_id, []);
-    }
-    if (!questionIdsByUnit.has(r.unit_id)) {
-      questionIdsByUnit.set(r.unit_id, []);
-    }
-  }
-  const unitByTopic = new Map<string, string>();
-  for (const r of topicRows) {
-    unitByTopic.set(r.topic_id, r.unit_id);
-  }
-  for (const q of unitRows) {
-    const tList = questionIdsByTopic.get(q.topic_id) ?? [];
-    tList.push(q.id);
-    questionIdsByTopic.set(q.topic_id, tList);
-
-    const uId = unitByTopic.get(q.topic_id);
-    if (uId) {
-      const uList = questionIdsByUnit.get(uId) ?? [];
-      uList.push(q.id);
-      questionIdsByUnit.set(uId, uList);
-    }
+    const cnt = Number(r.cnt || 0);
+    countByTopic.set(r.topic_id, (countByTopic.get(r.topic_id) ?? 0) + cnt);
+    const set = topicsByUnit.get(r.unit_id) ?? new Set<string>();
+    set.add(r.topic_id);
+    topicsByUnit.set(r.unit_id, set);
   }
 
   const outRepos: QuizRepoTree[] = [];
 
   for (const repo of repos) {
-    const [nodes, rules] = await Promise.all([
-      getRepoNodes(repo.id),
+    // Lightweight query: skip plain_text and headings_json for sub-50ms modal loading
+    const [rawNodes, rules] = await Promise.all([
+      db.query<{
+        id: string;
+        repository_id: string;
+        path: string;
+        parent_path: string;
+        name: string;
+        node_type: string;
+        extension: string;
+        title: string | null;
+        frontmatter: string;
+        reading_minutes: number;
+      }>(
+        `SELECT id, repository_id, path, parent_path, name, node_type, extension, title, frontmatter, reading_minutes
+         FROM repo_nodes
+         WHERE repository_id = $1 AND node_type = 'FILE'`,
+        [repo.id]
+      ),
       getAccessRulesForRepo(repo.id),
     ]);
 
     const noteMetaMap: Record<string, QuizNoteMeta> = {};
-    const quizFileNodes = [];
+    const quizFileNodes: RepoNodeRecord[] = [];
 
-    for (const node of nodes) {
-      if (node.nodeType !== "FILE") continue;
-      if (!evaluatePathAccess(ctx, rules, node.path, "READ").allowed) continue;
+    for (const r of rawNodes) {
+      if (isPathExcludedByFolders(r.path, ctx.excludedFolders)) continue;
+      if (!evaluatePathAccess(ctx, rules, r.path, "READ").allowed) continue;
 
-      const { subUnitIds, unitIds } = extractQuizLinkIds(node.frontmatter);
+      let fm: Record<string, unknown> = {};
+      try {
+        fm = JSON.parse(r.frontmatter || "{}") as Record<string, unknown>;
+      } catch {
+        fm = {};
+      }
+
+      const { subUnitIds, unitIds } = extractQuizLinkIds(fm);
       if (subUnitIds.length === 0 && unitIds.length === 0) continue;
 
-      const distinctQIds = new Set<string>();
-      for (const tid of subUnitIds) {
-        for (const qid of questionIdsByTopic.get(tid) ?? []) {
-          distinctQIds.add(qid);
-        }
-      }
+      const uniqueTopics = new Set<string>(subUnitIds);
       for (const uid of unitIds) {
-        for (const qid of questionIdsByUnit.get(uid) ?? []) {
-          distinctQIds.add(qid);
+        for (const tid of topicsByUnit.get(uid) ?? []) {
+          uniqueTopics.add(tid);
         }
       }
 
-      if (distinctQIds.size === 0) continue;
+      let qCount = 0;
+      for (const tid of uniqueTopics) {
+        qCount += countByTopic.get(tid) ?? 0;
+      }
+      if (qCount === 0) continue;
 
-      quizFileNodes.push(node);
-      noteMetaMap[node.path] = {
-        path: node.path,
-        title: node.title || node.name,
-        questionCount: distinctQIds.size,
+      quizFileNodes.push({
+        id: r.id,
+        repositoryId: r.repository_id,
+        path: r.path,
+        parentPath: r.parent_path,
+        name: r.name,
+        nodeType: "FILE",
+        extension: r.extension,
+        contentSha: "",
+        title: r.title,
+        frontmatter: fm,
+        headings: [],
+        wordCount: 0,
+        readingMinutes: Number(r.reading_minutes || 1),
+        equationCount: 0,
+        diagramCount: 0,
+        lastCommitAt: null,
+        lastCommitAuthor: null,
+      });
+      noteMetaMap[r.path] = {
+        path: r.path,
+        title: r.title || r.name,
+        questionCount: qCount,
         subUnitIds,
         unitIds,
       };

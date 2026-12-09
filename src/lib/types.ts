@@ -13,6 +13,7 @@ export interface UserPreferences {
   showFrontmatter: boolean;
   showCommitMeta: boolean;
   leaderboardOptIn?: boolean;
+  excludedFolders?: string[];
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -23,6 +24,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showFrontmatter: true,
   showCommitMeta: true,
   leaderboardOptIn: false,
+  excludedFolders: ["assets", "templates", ".obsidian", ".trash"],
 };
 
 export interface UserRecord {

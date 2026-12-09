@@ -12,6 +12,7 @@ const prefsSchema = z.object({
   showFrontmatter: z.boolean().optional(),
   showCommitMeta: z.boolean().optional(),
   leaderboardOptIn: z.boolean().optional(),
+  excludedFolders: z.array(z.string().trim().min(1).max(120)).max(50).optional(),
 });
 
 export async function GET() {

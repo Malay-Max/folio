@@ -12,6 +12,32 @@ export interface PrincipalContext {
   systemRole: SystemRole | "ANONYMOUS";
   groupIds: string[];
   isAuthenticated: boolean;
+  excludedFolders?: string[];
+}
+
+export function isPathExcludedByFolders(
+  notePath: string,
+  excludedFolders?: string[]
+): boolean {
+  if (!excludedFolders || excludedFolders.length === 0) return false;
+  const norm = normalizeRepoPath(notePath).toLowerCase();
+  if (!norm) return false;
+  const segments = norm.split("/");
+  // Check directory segments (all except filename for FILE, or all segments)
+  const dirSegments = segments.slice(0, -1);
+
+  for (const rawRule of excludedFolders) {
+    const rule = normalizeRepoPath(rawRule).toLowerCase();
+    if (!rule) continue;
+    if (rule.includes("/")) {
+      if (norm === rule || norm.startsWith(`${rule}/`)) {
+        return true;
+      }
+    } else if (dirSegments.includes(rule) || segments[0] === rule) {
+      return true;
+    }
+  }
+  return false;
 }
 
 export interface AclEvaluation {
@@ -282,6 +308,7 @@ export function buildPrunedTree(
 
   for (const node of nodes) {
     if (node.nodeType !== "FILE") continue;
+    if (isPathExcludedByFolders(node.path, ctx.excludedFolders)) continue;
     const evaluation = evaluatePathAccess(ctx, rules, node.path, "READ");
     if (!evaluation.allowed) continue;
 

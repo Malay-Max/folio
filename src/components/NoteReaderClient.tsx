@@ -495,18 +495,6 @@ export function NoteReaderClient({
           {/* Breadcrumb Trail */}
           <div className="flex items-center gap-1.5 flex-wrap text-on-surface-variant font-ui-label-sm text-ui-label-sm">
             <Link
-              href="/"
-              aria-label="Home"
-              title="Home"
-              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-primary transition-colors"
-            >
-              <span className="material-symbols-outlined text-[14px]">
-                home
-              </span>
-              <span>Home</span>
-            </Link>
-            <span>/</span>
-            <Link
               href={`/r/${encodeURIComponent(note.repository.slug)}`}
               className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-surface-container-low hover:bg-surface-container text-primary"
             >
@@ -692,16 +680,6 @@ export function NoteReaderClient({
           <div className="flex items-center gap-1">
             <button
               type="button"
-              onClick={() => setShareOpen(true)}
-              aria-label="Share note"
-              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary"
-            >
-              <span className="material-symbols-outlined text-[18px]">
-                share
-              </span>
-            </button>
-            <button
-              type="button"
               onClick={toggleCompleted}
               aria-label={completed ? "Mark as unread" : "Mark as completed"}
               className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
@@ -717,24 +695,6 @@ export function NoteReaderClient({
                 check_circle
               </span>
             </button>
-            <div className="w-11 h-11 flex flex-col gap-0.5">
-              <button
-                type="button"
-                aria-label="Increase reading size"
-                onClick={() => cycleFontSize("inc")}
-                className="w-full flex-1 flex items-center justify-center rounded-md bg-surface-container-low text-on-surface-variant hover:text-on-surface text-[11px] font-semibold leading-none"
-              >
-                A+
-              </button>
-              <button
-                type="button"
-                aria-label="Decrease reading size"
-                onClick={() => cycleFontSize("dec")}
-                className="w-full flex-1 flex items-center justify-center rounded-md bg-surface-container-low text-on-surface-variant hover:text-on-surface text-[11px] font-semibold leading-none"
-              >
-                A-
-              </button>
-            </div>
             <button
               type="button"
               aria-label="Bookmark note"
@@ -782,6 +742,40 @@ export function NoteReaderClient({
               theme={prefs.theme}
               onSelect={(t) => void updatePrefs({ theme: t })}
             />
+            <div className="flex items-center justify-between gap-2 p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  aria-label="Decrease reading size"
+                  onClick={() => cycleFontSize("dec")}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 text-xs font-semibold text-on-surface hover:bg-surface-container"
+                >
+                  A-
+                </button>
+                <span className="text-xs font-mono text-on-surface-variant px-1 uppercase">
+                  {prefs.fontSize}
+                </span>
+                <button
+                  type="button"
+                  aria-label="Increase reading size"
+                  onClick={() => cycleFontSize("inc")}
+                  className="px-3 py-1.5 rounded-lg bg-surface-container-lowest border border-outline-variant/40 text-xs font-semibold text-on-surface hover:bg-surface-container"
+                >
+                  A+
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setMobileTocOpen(false);
+                  setShareOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-primary-fixed text-on-primary-fixed text-xs font-semibold"
+              >
+                <span className="material-symbols-outlined text-[16px]">share</span>
+                <span>Share</span>
+              </button>
+            </div>
             <nav className="space-y-1">
               {note.headings.map((h, i) => {
                 const active = activeHeading === h.id;
