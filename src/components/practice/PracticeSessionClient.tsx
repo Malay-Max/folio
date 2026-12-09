@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { ACTIVE_PRACTICE_STORAGE_KEY, type PracticeMode } from "./PracticeLaunchpad";
+import { MobileBottomNav } from "../MobileNav";
 
 interface PracticeOption {
   key: string;
@@ -764,6 +765,8 @@ export function PracticeSessionClient() {
           </div>
         </div>
       )}
+      {/* Mobile Bottom Nav on Summary Screen */}
+      {phase === "summary" && <MobileBottomNav />}
     </div>
   );
 }

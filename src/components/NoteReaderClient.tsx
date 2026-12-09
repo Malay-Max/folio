@@ -678,6 +678,16 @@ export function NoteReaderClient({
           </button>
 
           <div className="flex items-center gap-1">
+            <Link
+              href="/"
+              aria-label="Return to Study Home"
+              title="Return to Study Home"
+              className="w-11 h-11 flex items-center justify-center rounded-lg bg-surface-container-low text-on-surface-variant hover:text-primary transition-colors"
+            >
+              <span className="material-symbols-outlined text-[18px]">
+                home
+              </span>
+            </Link>
             <button
               type="button"
               onClick={toggleCompleted}
