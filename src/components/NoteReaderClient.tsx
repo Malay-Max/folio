@@ -585,7 +585,7 @@ export function NoteReaderClient({
           {/* Rendered Markdown Study Content */}
           <MarkdownRenderer html={note.html} calloutToggleSignal={calloutSignal} />
 
-          {/* Embedded MockExam Pro Practice Quiz */}
+          {/* Embedded Folio Practice Quiz */}
           {(() => {
             const toIdArray = (val: unknown): string[] => {
               if (Array.isArray(val)) {
@@ -599,10 +599,18 @@ export function NoteReaderClient({
               }
               return [];
             };
-            const subUnitIds = toIdArray(note.frontmatter.mockexam_sub_unit_ids);
-            const unitIds = toIdArray(note.frontmatter.mockexam_unit_ids);
+            const subUnitIds = [
+              ...toIdArray(note.frontmatter.quiz_sub_unit_ids),
+              ...toIdArray(note.frontmatter.mockexam_sub_unit_ids),
+            ];
+            const unitIds = [
+              ...toIdArray(note.frontmatter.quiz_unit_ids),
+              ...toIdArray(note.frontmatter.mockexam_unit_ids),
+            ];
             if (subUnitIds.length === 0 && unitIds.length === 0) return null;
-            const rawLimit = Number(note.frontmatter.mockexam_limit);
+            const rawLimit = Number(
+              note.frontmatter.quiz_limit ?? note.frontmatter.mockexam_limit
+            );
             const limit =
               Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
             return (

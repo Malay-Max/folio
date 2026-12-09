@@ -161,7 +161,7 @@ export function EmbeddedNoteQuiz({
         }
         params.set("shuffle", targetMode === "quiz" ? "true" : "false");
 
-        const res = await fetch(`/api/mockexam/quiz?${params.toString()}`, {
+        const res = await fetch(`/api/quizzes/quiz?${params.toString()}`, {
           cache: "no-store",
         });
         const data = (await res.json()) as {
@@ -241,14 +241,14 @@ export function EmbeddedNoteQuiz({
     };
 
     try {
-      const res = await fetch("/api/mockexam/submit", {
+      const res = await fetch("/api/quizzes/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
       const data = (await res.json()) as SubmitResult & { error?: string };
       if (!res.ok) {
-        setSubmitError(data.error || "Could not sync attempt to MockExam Pro.");
+        setSubmitError(data.error || "Could not save attempt to Folio.");
         setSubmitResult({ recorded: false });
       } else {
         setSubmitResult(data);
@@ -399,7 +399,7 @@ export function EmbeddedNoteQuiz({
                 Linked Practice Quiz
               </h2>
               <p className="text-xs text-on-surface-variant font-ui-label-sm">
-                {topicCount} linked MockExam {topicCount === 1 ? "topic" : "topics"} •{" "}
+                {topicCount} linked quiz {topicCount === 1 ? "topic" : "topics"} •{" "}
                 {limit !== undefined
                   ? `Up to ${limit} questions`
                   : "All available questions"}
@@ -451,7 +451,7 @@ export function EmbeddedNoteQuiz({
       {mode !== "collapsed" && !loading && questions.length === 0 && (
         <div className="py-6 text-center space-y-3">
           <p className="text-sm text-on-surface-variant">
-            No questions found for the linked MockExam topic IDs.
+            No questions found for the linked quiz topic IDs.
           </p>
           <button
             type="button"
@@ -688,7 +688,7 @@ export function EmbeddedNoteQuiz({
             </span>
             <span>
               {submitResult?.recorded
-                ? "Synced to MockExam Pro Analytics & Error Notebook"
+                ? "Saved to Folio Practice History & Leaderboard"
                 : submitError || "Local practice only"}
             </span>
           </div>

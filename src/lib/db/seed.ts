@@ -5,6 +5,7 @@ import simpleGit from "simple-git";
 import { getDb } from "./index";
 import { hashPassword } from "@/lib/crypto";
 import { DEFAULT_IGNORE_GLOBS, syncRepository } from "@/lib/git/sync";
+import { ensureQuizSeedLoaded } from "./quiz-queries";
 import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -362,6 +363,7 @@ Owner-only reflections and weekly study schedule checkpoints. Hidden from guest 
 export async function ensureBootstrapped(): Promise<void> {
   if (bootstrapPromise) return bootstrapPromise;
   bootstrapPromise = (async () => {
+    await ensureQuizSeedLoaded();
     const db = getDb();
     const existingUsers = await db.get<{ cnt: number }>(
       `SELECT COUNT(*) as cnt FROM users`

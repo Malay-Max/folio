@@ -157,6 +157,57 @@ export const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_sessions_user_created ON quiz_sessions (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS quiz_exams (
+    id TEXT PRIMARY KEY,
+    title TEXT NOT NULL,
+    slug TEXT UNIQUE NOT NULL,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS quiz_units (
+    id TEXT PRIMARY KEY,
+    exam_id TEXT NOT NULL REFERENCES quiz_exams(id) ON DELETE CASCADE,
+    unit_number INTEGER NOT NULL DEFAULT 1,
+    title TEXT NOT NULL,
+    paper TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_units_exam ON quiz_units (exam_id)`,
+  `CREATE TABLE IF NOT EXISTS quiz_topics (
+    id TEXT PRIMARY KEY,
+    unit_id TEXT NOT NULL REFERENCES quiz_units(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    prescribed_texts TEXT NOT NULL DEFAULT '[]',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_topics_unit ON quiz_topics (unit_id)`,
+  `CREATE TABLE IF NOT EXISTS quiz_questions (
+    id TEXT PRIMARY KEY,
+    topic_id TEXT NOT NULL REFERENCES quiz_topics(id) ON DELETE CASCADE,
+    unit_id TEXT NOT NULL REFERENCES quiz_units(id) ON DELETE CASCADE,
+    stem TEXT NOT NULL,
+    option_a TEXT NOT NULL,
+    option_b TEXT NOT NULL,
+    option_c TEXT NOT NULL,
+    option_d TEXT NOT NULL,
+    correct_option_key TEXT NOT NULL,
+    explanation TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic ON quiz_questions (topic_id)`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_questions_unit ON quiz_questions (unit_id)`,
+  `CREATE TABLE IF NOT EXISTS quiz_attempts (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+    selected_option_key TEXT,
+    is_correct INTEGER NOT NULL DEFAULT 0,
+    time_spent_seconds INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user ON quiz_attempts (user_id, created_at)`,
   `CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
     actor_user_id TEXT,

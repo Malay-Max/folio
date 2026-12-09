@@ -1,0 +1,66 @@
+{
+  "source_pdf": "Parikshadham MP GK 2027 - Chapter 1-3.pdf",
+  "scale": "normalized_0_1000_ymin_xmin_ymax_xmax",
+  "figures": [
+    {
+      "page": 1,
+      "name": "mp-district-map-2023.png",
+      "title": "Madhya Pradesh District Map (As on 10 October 2023)",
+      "bbox": [592, 74, 962, 965]
+    },
+    {
+      "page": 3,
+      "name": "mp-state-emblem.png",
+      "title": "Official State Emblem of Madhya Pradesh",
+      "bbox": [582, 382, 718, 514]
+    },
+    {
+      "page": 3,
+      "name": "mp-geographical-extent-map.png",
+      "title": "Latitudinal/Longitudinal Extent, Extreme Districts & 82.5°E Meridian",
+      "bbox": [526, 520, 774, 992]
+    },
+    {
+      "page": 4,
+      "name": "mp-tropic-of-cancer-map.png",
+      "title": "14 Districts of Madhya Pradesh Along the Tropic of Cancer",
+      "bbox": [446, 20, 584, 496]
+    },
+    {
+      "page": 6,
+      "name": "mp-neighbouring-states-map.png",
+      "title": "Neighbouring States of Madhya Pradesh and District Counts",
+      "bbox": [98, 75, 378, 862]
+    },
+    {
+      "page": 8,
+      "name": "mp-1947-parts-map.png",
+      "title": "Status in 1947: Part A, Part B, Part C and Bhopal State",
+      "bbox": [224, 24, 466, 470]
+    },
+    {
+      "page": 10,
+      "name": "mp-status-1947-1956-present-maps.png",
+      "title": "Evolution of Madhya Pradesh: 1947 vs 1956 (43 Districts) vs Present (55 Districts)",
+      "bbox": [728, 22, 956, 982]
+    },
+    {
+      "page": 11,
+      "name": "mp-districts-formation-timeline-maps.png",
+      "title": "Formation of Districts in Madhya Pradesh (1972–Present)",
+      "bbox": [106, 85, 464, 992]
+    },
+    {
+      "page": 12,
+      "name": "mp-undivided-2000-boundaries-map.png",
+      "title": "Boundaries of Undivided Madhya Pradesh (As on 31 October 2000)",
+      "bbox": [732, 564, 932, 955]
+    },
+    {
+      "page": 13,
+      "name": "mp-divisions-map.png",
+      "title": "Ten Administrative Divisions of Madhya Pradesh",
+      "bbox": [68, 92, 330, 722]
+    }
+  ]
+}
