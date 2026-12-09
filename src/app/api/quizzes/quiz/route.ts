@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ensureBootstrapped } from "@/lib/db/seed";
-import { getCurrentUser } from "@/lib/auth/session";
+import { isAuthorizedQuizReader } from "@/lib/auth/api-token";
 import { getQuizQuestions } from "@/lib/db/quiz-queries";
 
 function parseIdList(raw: string | null): string[] {
@@ -13,8 +13,8 @@ function parseIdList(raw: string | null): string[] {
 
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
-  const user = await getCurrentUser();
-  if (!user) {
+  const authorized = await isAuthorizedQuizReader(req);
+  if (!authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
@@ -23,6 +23,7 @@ export async function GET(req: NextRequest) {
   const rawLimit = Number(req.nextUrl.searchParams.get("limit"));
   const limit = Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
   const shuffle = req.nextUrl.searchParams.get("shuffle") !== "false";
+  const search = req.nextUrl.searchParams.get("search") || undefined;
 
   if (subUnitIds.length === 0 && unitIds.length === 0) {
     return NextResponse.json(
@@ -36,6 +37,7 @@ export async function GET(req: NextRequest) {
     unitIds,
     limit,
     shuffle,
+    search,
   });
 
   return NextResponse.json(result);

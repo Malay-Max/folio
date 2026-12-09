@@ -264,6 +264,7 @@ export async function getQuizQuestions(params: {
   unitIds: string[];
   limit?: number;
   shuffle: boolean;
+  search?: string;
 }) {
   const db = getDb();
   const clauses: string[] = [];
@@ -303,7 +304,14 @@ export async function getQuizQuestions(params: {
   );
 
   const totalAvailable = rows.length;
-  const ordered = params.shuffle ? shuffleInPlace([...rows]) : rows;
+  const term = params.search?.trim().toLowerCase() || "";
+  const filtered = term
+    ? rows.filter((r) => {
+        const hay = `${r.stem} ${r.option_a} ${r.option_b} ${r.option_c} ${r.option_d} ${r.explanation || ""}`.toLowerCase();
+        return hay.includes(term);
+      })
+    : rows;
+  const ordered = params.shuffle ? shuffleInPlace([...filtered]) : filtered;
   const sliced =
     params.limit && params.limit > 0 ? ordered.slice(0, params.limit) : ordered;
 
@@ -510,5 +518,211 @@ export async function getQuizSyllabus() {
       description: e.description,
       units: unitsByExam.get(e.id) ?? [],
     })),
+  };
+}
+
+function slugifyQuizTitle(raw: string): string {
+  return (
+    raw
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || "exam"
+  );
+}
+
+export async function ensureQuizSyllabusPath(params: {
+  examTitle: string;
+  examDescription?: string;
+  paper?: string | null;
+  unitTitle: string;
+  unitNumber?: number;
+  topicTitle: string;
+  prescribedTexts?: string[];
+}) {
+  const db = getDb();
+  const now = new Date().toISOString();
+
+  return db.transaction(async (tx) => {
+    let exam = await tx.get<{ id: string; title: string; slug: string }>(
+      `SELECT id, title, slug FROM quiz_exams WHERE LOWER(title) = LOWER($1) LIMIT 1`,
+      [params.examTitle.trim()]
+    );
+    const createdExam = !exam;
+    if (!exam) {
+      const id = crypto.randomUUID();
+      const baseSlug = slugifyQuizTitle(params.examTitle);
+      const existingSlug = await tx.get<{ id: string }>(
+        `SELECT id FROM quiz_exams WHERE slug = $1 LIMIT 1`,
+        [baseSlug]
+      );
+      const slug = existingSlug ? `${baseSlug}-${id.slice(0, 6)}` : baseSlug;
+      await tx.run(
+        `INSERT INTO quiz_exams (id, title, slug, description, created_at)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [id, params.examTitle.trim(), slug, params.examDescription ?? "", now]
+      );
+      exam = { id, title: params.examTitle.trim(), slug };
+    }
+
+    let unit = await tx.get<{ id: string; title: string }>(
+      `SELECT id, title FROM quiz_units
+       WHERE exam_id = $1 AND LOWER(title) = LOWER($2) LIMIT 1`,
+      [exam.id, params.unitTitle.trim()]
+    );
+    const createdUnit = !unit;
+    if (!unit) {
+      const countRow = await tx.get<{ cnt: number }>(
+        `SELECT COUNT(*) as cnt FROM quiz_units WHERE exam_id = $1`,
+        [exam.id]
+      );
+      const nextIdx = Number(countRow?.cnt || 0) + 1;
+      const id = crypto.randomUUID();
+      await tx.run(
+        `INSERT INTO quiz_units (id, exam_id, unit_number, title, paper, order_index, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+        [
+          id,
+          exam.id,
+          params.unitNumber ?? nextIdx,
+          params.unitTitle.trim(),
+          params.paper ?? null,
+          nextIdx,
+          now,
+        ]
+      );
+      unit = { id, title: params.unitTitle.trim() };
+    }
+
+    let topic = await tx.get<{ id: string; title: string }>(
+      `SELECT id, title FROM quiz_topics
+       WHERE unit_id = $1 AND LOWER(title) = LOWER($2) LIMIT 1`,
+      [unit.id, params.topicTitle.trim()]
+    );
+    const createdTopic = !topic;
+    if (!topic) {
+      const countRow = await tx.get<{ cnt: number }>(
+        `SELECT COUNT(*) as cnt FROM quiz_topics WHERE unit_id = $1`,
+        [unit.id]
+      );
+      const nextIdx = Number(countRow?.cnt || 0) + 1;
+      const id = crypto.randomUUID();
+      await tx.run(
+        `INSERT INTO quiz_topics (id, unit_id, title, order_index, prescribed_texts, created_at)
+         VALUES ($1, $2, $3, $4, $5, $6)`,
+        [
+          id,
+          unit.id,
+          params.topicTitle.trim(),
+          nextIdx,
+          JSON.stringify(params.prescribedTexts ?? []),
+          now,
+        ]
+      );
+      topic = { id, title: params.topicTitle.trim() };
+    }
+
+    return {
+      examId: exam.id,
+      examTitle: exam.title,
+      unitId: unit.id,
+      unitTitle: unit.title,
+      subUnitId: topic.id,
+      topicTitle: topic.title,
+      created: {
+        exam: createdExam,
+        unit: createdUnit,
+        topic: createdTopic,
+      },
+    };
+  });
+}
+
+export async function addQuizQuestionsToTopic(params: {
+  subUnitId: string;
+  questions: Array<{
+    id?: string;
+    stem: string;
+    options:
+      | Array<{ key: string; text: string }>
+      | { A: string; B: string; C: string; D: string };
+    correctOptionKey: string;
+    explanation?: string | null;
+  }>;
+  skipDuplicates?: boolean;
+}) {
+  const db = getDb();
+  const topic = await db.get<{ id: string; unit_id: string }>(
+    `SELECT id, unit_id FROM quiz_topics WHERE id = $1 LIMIT 1`,
+    [params.subUnitId]
+  );
+  if (!topic) {
+    throw new Error(`Topic (subUnitId) not found: ${params.subUnitId}`);
+  }
+
+  const skipDup = params.skipDuplicates ?? true;
+  const now = new Date().toISOString();
+  const existingStems = new Set<string>();
+
+  if (skipDup) {
+    const rows = await db.query<{ stem: string }>(
+      `SELECT stem FROM quiz_questions WHERE topic_id = $1`,
+      [topic.id]
+    );
+    for (const r of rows) {
+      existingStems.add(r.stem.trim().toLowerCase());
+    }
+  }
+
+  const insertedIds: string[] = [];
+  let skippedCount = 0;
+
+  await db.transaction(async (tx) => {
+    for (const q of params.questions) {
+      const normalizedStem = q.stem.trim().toLowerCase();
+      if (skipDup && existingStems.has(normalizedStem)) {
+        skippedCount += 1;
+        continue;
+      }
+      existingStems.add(normalizedStem);
+
+      const qid = q.id || crypto.randomUUID();
+      const opts = extractOptionMap(q.options);
+      await tx.run(
+        `INSERT INTO quiz_questions (
+           id, topic_id, unit_id, stem, option_a, option_b, option_c, option_d,
+           correct_option_key, explanation, created_at
+         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+         ON CONFLICT (id) DO UPDATE SET
+           stem = EXCLUDED.stem,
+           option_a = EXCLUDED.option_a,
+           option_b = EXCLUDED.option_b,
+           option_c = EXCLUDED.option_c,
+           option_d = EXCLUDED.option_d,
+           correct_option_key = EXCLUDED.correct_option_key,
+           explanation = EXCLUDED.explanation`,
+        [
+          qid,
+          topic.id,
+          topic.unit_id,
+          q.stem.trim(),
+          opts.A,
+          opts.B,
+          opts.C,
+          opts.D,
+          String(q.correctOptionKey || "A").toUpperCase(),
+          q.explanation ?? null,
+          now,
+        ]
+      );
+      insertedIds.push(qid);
+    }
+  });
+
+  return {
+    subUnitId: topic.id,
+    unitId: topic.unit_id,
+    insertedCount: insertedIds.length,
+    skippedCount,
+    questionIds: insertedIds,
   };
 }

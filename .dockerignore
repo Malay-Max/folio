@@ -13,6 +13,8 @@ data
 *.key
 tests
 vitest.config.ts
+mcp
+scripts
 gitfolio_*
 PRD.md
 gitfolio_prd_specification.md

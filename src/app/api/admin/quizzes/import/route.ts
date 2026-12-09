@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureBootstrapped } from "@/lib/db/seed";
-import { getCurrentUser, isAdminRole } from "@/lib/auth/session";
+import { isAuthorizedQuizAdmin } from "@/lib/auth/api-token";
 import { importQuizBundle } from "@/lib/db/quiz-queries";
 
 const optionSchema = z.union([
@@ -58,8 +58,8 @@ const importSchema = z.object({
 
 export async function POST(req: NextRequest) {
   await ensureBootstrapped();
-  const admin = await getCurrentUser();
-  if (!admin || !isAdminRole(admin.systemRole)) {
+  const authorized = await isAuthorizedQuizAdmin(req);
+  if (!authorized) {
     return NextResponse.json({ error: "Forbidden" }, { status: 403 });
   }
 

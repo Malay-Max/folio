@@ -5,7 +5,10 @@ import { beforeAll, describe, expect, it } from "vitest";
 process.env.SQLITE_DB_PATH = ":memory:";
 
 import { getDb } from "../src/lib/db";
+import { isValidAdminApiToken } from "../src/lib/auth/api-token";
 import {
+  addQuizQuestionsToTopic,
+  ensureQuizSyllabusPath,
   getQuizQuestions,
   getQuizSyllabus,
   gradeAndRecordQuizSubmission,
@@ -133,5 +136,58 @@ describe("Native Folio Quiz Database & API helpers", () => {
       0
     );
     expect(total).toBeGreaterThanOrEqual(7265);
+  });
+
+  it("ensures syllabus paths idempotently and skips duplicate question stems", async () => {
+    const first = await ensureQuizSyllabusPath({
+      examTitle: "MPPSC Assistant Professor",
+      unitTitle: "Unit 2: Rivers of MP",
+      topicTitle: "Narmada Basin",
+    });
+    expect(first.created).toEqual({ exam: true, unit: true, topic: true });
+
+    const second = await ensureQuizSyllabusPath({
+      examTitle: "mppsc assistant professor",
+      unitTitle: "unit 2: rivers of mp",
+      topicTitle: "narmada basin",
+    });
+    expect(second.subUnitId).toBe(first.subUnitId);
+    expect(second.created).toEqual({ exam: false, unit: false, topic: false });
+
+    const add1 = await addQuizQuestionsToTopic({
+      subUnitId: first.subUnitId,
+      questions: [
+        {
+          stem: "Where does the Narmada River originate?",
+          options: { A: "Amarkantak", B: "Multai", C: "Janapav", D: "Mhow" },
+          correctOptionKey: "A",
+        },
+      ],
+    });
+    expect(add1.insertedCount).toBe(1);
+    expect(add1.skippedCount).toBe(0);
+
+    const add2 = await addQuizQuestionsToTopic({
+      subUnitId: first.subUnitId,
+      skipDuplicates: true,
+      questions: [
+        {
+          stem: "  where does the narmada river originate? ",
+          options: { A: "Amarkantak", B: "Multai", C: "Janapav", D: "Mhow" },
+          correctOptionKey: "A",
+        },
+      ],
+    });
+    expect(add2.insertedCount).toBe(0);
+    expect(add2.skippedCount).toBe(1);
+  });
+
+  it("validates FOLIO_ADMIN_API_TOKEN Bearer auth safely", () => {
+    process.env.FOLIO_ADMIN_API_TOKEN = "super-secret-folio-token-123456";
+    expect(isValidAdminApiToken("Bearer super-secret-folio-token-123456")).toBe(true);
+    expect(isValidAdminApiToken("Bearer wrong-token")).toBe(false);
+    expect(isValidAdminApiToken(null)).toBe(false);
+    delete process.env.FOLIO_ADMIN_API_TOKEN;
+    expect(isValidAdminApiToken("Bearer super-secret-folio-token-123456")).toBe(false);
   });
 });

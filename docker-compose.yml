@@ -20,6 +20,7 @@ services:
       ADMIN_BOOTSTRAP_PASSWORD: ${ADMIN_BOOTSTRAP_PASSWORD:?Set ADMIN_BOOTSTRAP_PASSWORD in .env}
       SEED_DEMO_DATA: ${SEED_DEMO_DATA:-false}
       ENABLE_DEMO_ACCOUNTS: ${ENABLE_DEMO_ACCOUNTS:-false}
+      FOLIO_ADMIN_API_TOKEN: ${FOLIO_ADMIN_API_TOKEN:-}
     volumes:
       - folio_repos:/var/data/folio
     depends_on:
