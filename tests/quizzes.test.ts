@@ -6,6 +6,14 @@ process.env.SQLITE_DB_PATH = ":memory:";
 
 import { getDb } from "../src/lib/db";
 import { isValidAdminApiToken } from "../src/lib/auth/api-token";
+import { computeNextSm2State } from "../src/lib/quiz/sm2";
+import {
+  buildCustomPracticeSession,
+  getAuthorizedQuizNotesTrees,
+  getErrorNotebookSummary,
+  listErrorNotebookEntries,
+  recordErrorNotebookReview,
+} from "../src/lib/db/practice-queries";
 import {
   addQuizQuestionsToTopic,
   ensureQuizSyllabusPath,
@@ -189,5 +197,175 @@ describe("Native Folio Quiz Database & API helpers", () => {
     expect(isValidAdminApiToken(null)).toBe(false);
     delete process.env.FOLIO_ADMIN_API_TOKEN;
     expect(isValidAdminApiToken("Bearer super-secret-folio-token-123456")).toBe(false);
+  });
+
+  it("progresses SM-2 intervals and graduates REVIEW -> MASTERED at 3 consecutive correct answers", () => {
+    const baseTime = new Date("2026-12-01T00:00:00.000Z");
+    const s1 = computeNextSm2State({
+      previous: { consecutiveCorrect: 0, repetitions: 0, intervalDays: 1, easeFactor: 2.5 },
+      isCorrect: true,
+      quality: 4,
+      now: baseTime,
+    });
+    expect(s1.status).toBe("REVIEW");
+    expect(s1.consecutiveCorrect).toBe(1);
+    expect(s1.intervalDays).toBe(1);
+
+    const s2 = computeNextSm2State({
+      previous: {
+        consecutiveCorrect: s1.consecutiveCorrect,
+        repetitions: s1.repetitions,
+        intervalDays: s1.intervalDays,
+        easeFactor: s1.easeFactor,
+      },
+      isCorrect: true,
+      quality: 4,
+      now: baseTime,
+    });
+    expect(s2.status).toBe("REVIEW");
+    expect(s2.consecutiveCorrect).toBe(2);
+    expect(s2.intervalDays).toBe(6);
+
+    const s3 = computeNextSm2State({
+      previous: {
+        consecutiveCorrect: s2.consecutiveCorrect,
+        repetitions: s2.repetitions,
+        intervalDays: s2.intervalDays,
+        easeFactor: s2.easeFactor,
+      },
+      isCorrect: true,
+      quality: 4,
+      now: baseTime,
+    });
+    expect(s3.status).toBe("MASTERED");
+    expect(s3.consecutiveCorrect).toBe(3);
+    expect(s3.intervalDays).toBeGreaterThanOrEqual(6);
+
+    // Missing resets back to REVIEW with streak 0 and eases lowered (floored at 1.3)
+    const miss = computeNextSm2State({
+      previous: {
+        consecutiveCorrect: 3,
+        repetitions: 3,
+        intervalDays: 15,
+        easeFactor: 1.4,
+      },
+      isCorrect: false,
+      now: baseTime,
+    });
+    expect(miss.status).toBe("REVIEW");
+    expect(miss.consecutiveCorrect).toBe(0);
+    expect(miss.intervalDays).toBe(1);
+    expect(miss.easeFactor).toBe(1.3);
+  });
+
+  it("captures mistakes in Error Notebook, supports negative marking, and graduates after 3 correct reviews", async () => {
+    const db = getDb();
+    await db.run(
+      `INSERT INTO users (id, email, name, password_hash, system_role, status, preferences, created_at)
+       VALUES ($1, $2, $3, $4, 'MEMBER', 'ACTIVE', '{}', $5)`,
+      ["user-nb", "nb@folio.local", "Notebook User", "hash", new Date().toISOString()]
+    );
+
+    const graded = await gradeAndRecordQuizSubmission({
+      userId: "user-nb",
+      timeSpentSeconds: 45,
+      negativeMarking: 0.25,
+      answers: [
+        { question_id: "q-1", selected_option_key: "A" }, // correct
+        { question_id: "q-2", selected_option_key: "D" }, // wrong
+      ],
+    });
+    expect(graded.score).toBe(0.75);
+    expect(graded.captured_mistakes_count).toBe(1);
+
+    const summary1 = await getErrorNotebookSummary("user-nb");
+    expect(summary1.dueCount).toBe(1);
+    expect(summary1.reviewCount).toBe(1);
+    expect(summary1.masteredCount).toBe(0);
+
+    const entries = await listErrorNotebookEntries({ userId: "user-nb", filter: "due" });
+    expect(entries).toHaveLength(1);
+    expect(entries[0].questionId).toBe("q-2");
+
+    // Review q-2 correctly 3 times
+    const r1 = await recordErrorNotebookReview({
+      userId: "user-nb",
+      questionId: "q-2",
+      selectedOptionKey: "B",
+    });
+    expect(r1.isCorrect).toBe(true);
+    expect(r1.status).toBe("REVIEW");
+    expect(r1.consecutiveCorrect).toBe(1);
+
+    const r2 = await recordErrorNotebookReview({
+      userId: "user-nb",
+      questionId: "q-2",
+      selectedOptionKey: "B",
+    });
+    expect(r2.status).toBe("REVIEW");
+    expect(r2.consecutiveCorrect).toBe(2);
+
+    const r3 = await recordErrorNotebookReview({
+      userId: "user-nb",
+      questionId: "q-2",
+      selectedOptionKey: "B",
+    });
+    expect(r3.status).toBe("MASTERED");
+    expect(r3.graduatedToMastered).toBe(true);
+
+    const summary2 = await getErrorNotebookSummary("user-nb");
+    expect(summary2.reviewCount).toBe(0);
+    expect(summary2.masteredCount).toBe(1);
+  });
+
+  it("filters quiz-linked notes by ACL and builds custom practice sessions preserving folder tree", async () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+    await db.run(
+      `INSERT INTO repositories (id, slug, name, remote_url, branch, auth_type, sync_status, ignore_globs, enable_wikilinks, show_commit_author, created_at)
+       VALUES ($1, $2, $3, $4, 'main', 'NONE', 'IDLE', '[]', 1, 0, $5)`,
+      ["repo-acl", "acl-vault", "ACL Vault", "https://example.com/vault.git", now]
+    );
+    await db.run(
+      `INSERT INTO repo_nodes (id, repository_id, path, parent_path, name, node_type, extension, title, frontmatter)
+       VALUES
+         ('n-allow', 'repo-acl', '01 - Unit/01 - Intro.md', '01 - Unit', '01 - Intro.md', 'FILE', '.md', '01 - Intro', '{"quiz_sub_unit_ids":["topic-1"]}'),
+         ('n-noquiz', 'repo-acl', '01 - Unit/02 - Plain.md', '01 - Unit', '02 - Plain.md', 'FILE', '.md', '02 - Plain', '{}'),
+         ('n-deny', 'repo-acl', '02 - Secret/01 - Hidden.md', '02 - Secret', '01 - Hidden.md', 'FILE', '.md', '01 - Hidden', '{"quiz_sub_unit_ids":["topic-1"]}')`,
+      []
+    );
+    await db.run(
+      `INSERT INTO access_rules (id, repository_id, principal_type, principal_id, scope_type, path_pattern, recursive, effect, permission, created_at)
+       VALUES
+         ('rule-1', 'repo-acl', 'AUTHENTICATED', NULL, 'FOLDER', '01 - Unit/**', 1, 'ALLOW', 'READ', $1)`,
+      [now]
+    );
+
+    const memberCtx = {
+      userId: "user-1",
+      systemRole: "MEMBER" as const,
+      groupIds: [],
+      isAuthenticated: true,
+    };
+
+    const trees = await getAuthorizedQuizNotesTrees(memberCtx);
+    const repo = trees.repos.find((r) => r.slug === "acl-vault");
+    expect(repo).toBeDefined();
+    expect(Object.keys(repo!.noteMetaMap)).toEqual(["01 - Unit/01 - Intro.md"]);
+    expect(repo!.noteMetaMap["01 - Unit/01 - Intro.md"].questionCount).toBe(2);
+    expect(repo!.tree[0].name).toBe("01 - Unit");
+
+    const custom = await buildCustomPracticeSession({
+      ctx: memberCtx,
+      selections: [
+        { repoSlug: "acl-vault", path: "01 - Unit/01 - Intro.md" },
+        { repoSlug: "acl-vault", path: "02 - Secret/01 - Hidden.md" }, // must be blocked by ACL!
+      ],
+      count: 1,
+      shuffle: false,
+    });
+    expect(custom.selectedNotes).toHaveLength(1);
+    expect(custom.totalAvailable).toBe(2);
+    expect(custom.returnedCount).toBe(1);
   });
 });

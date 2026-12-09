@@ -11,9 +11,11 @@ import {
   getReviewDueItems,
   getUserBookmarks,
 } from "@/lib/db/queries";
+import { getErrorNotebookSummary } from "@/lib/db/practice-queries";
 import { LandingView } from "@/components/LandingView";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { GroupLeaderboardCard } from "@/components/GroupLeaderboardCard";
+import { PracticeLaunchpad } from "@/components/practice/PracticeLaunchpad";
 
 export const dynamic = "force-dynamic";
 
@@ -31,12 +33,13 @@ export default async function HomePage() {
   const treeData = activeRepo
     ? await getAuthorizedTreeForRepo(activeRepo.id, ctx)
     : { tree: [], flatFiles: [], totalFiles: 0 };
-  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard] = await Promise.all([
+  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard, errorSummary] = await Promise.all([
     getUserBookmarks(user.id, ctx),
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
     getReviewDueItems(user.id, ctx, 6),
     getGroupStudyLeaderboard(user.id, 7),
+    getErrorNotebookSummary(user.id),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -92,31 +95,38 @@ export default async function HomePage() {
           <span className="truncate">Continue Studying</span>
         </a>
         <a
-          href="#sec-review"
+          href="#sec-practice"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
           <span className="font-code-block text-code-block">2.</span>
+          <span className="truncate">Mock Tests &amp; Practice</span>
+        </a>
+        <a
+          href="#sec-review"
+          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        >
+          <span className="font-code-block text-code-block">3.</span>
           <span className="truncate">Review Due</span>
         </a>
         <a
           href="#sec-leaderboard"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
-          <span className="font-code-block text-code-block">3.</span>
+          <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Group Leaderboard</span>
         </a>
         <a
           href="#sec-vaults"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
-          <span className="font-code-block text-code-block">4.</span>
+          <span className="font-code-block text-code-block">5.</span>
           <span className="truncate">Connected Vaults</span>
         </a>
         <a
           href="#sec-bookmarks"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
-          <span className="font-code-block text-code-block">5.</span>
+          <span className="font-code-block text-code-block">6.</span>
           <span className="truncate">Bookmarked Notes</span>
         </a>
       </nav>
@@ -255,6 +265,9 @@ export default async function HomePage() {
               </p>
             </section>
           )}
+
+          {/* Mock Tests, Quizzes & Error Notebook Section */}
+          <PracticeLaunchpad errorSummary={errorSummary} />
 
           {/* Review Due Queue */}
           <section className="flex flex-col gap-space-sm" id="sec-review">

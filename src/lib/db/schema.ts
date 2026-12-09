@@ -208,6 +208,24 @@ export const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_attempts_user ON quiz_attempts (user_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS error_notebook_entries (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    question_id TEXT NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+    status TEXT NOT NULL DEFAULT 'REVIEW',
+    consecutive_correct INTEGER NOT NULL DEFAULT 0,
+    repetitions INTEGER NOT NULL DEFAULT 0,
+    interval_days INTEGER NOT NULL DEFAULT 1,
+    ease_factor REAL NOT NULL DEFAULT 2.5,
+    times_missed INTEGER NOT NULL DEFAULT 1,
+    last_missed_at TEXT NOT NULL,
+    last_reviewed_at TEXT,
+    next_review_at TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE (user_id, question_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_error_notebook_user_status ON error_notebook_entries (user_id, status, next_review_at)`,
   `CREATE TABLE IF NOT EXISTS audit_logs (
     id TEXT PRIMARY KEY,
     actor_user_id TEXT,

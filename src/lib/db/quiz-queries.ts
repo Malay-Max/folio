@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { getDb, type DbClient } from "./index";
+import { captureMistakesToErrorNotebookTx } from "./practice-queries";
 
 export interface QuizSeedQuestion {
   id: string;
@@ -349,9 +350,16 @@ export async function getQuizQuestions(params: {
 export async function gradeAndRecordQuizSubmission(params: {
   userId: string;
   timeSpentSeconds: number;
+  negativeMarking?: number;
   answers: Array<{ question_id: string; selected_option_key: string | null }>;
 }) {
   const db = getDb();
+  const negativeMarking =
+    typeof params.negativeMarking === "number" &&
+    Number.isFinite(params.negativeMarking) &&
+    params.negativeMarking >= 0
+      ? params.negativeMarking
+      : 0;
   const questionIds = Array.from(
     new Set(params.answers.map((a) => a.question_id).filter(Boolean))
   );
@@ -371,6 +379,7 @@ export async function gradeAndRecordQuizSubmission(params: {
   let correctCount = 0;
   let incorrectCount = 0;
   let skippedCount = 0;
+  const missedQuestionIds: string[] = [];
   const now = new Date().toISOString();
 
   await db.transaction(async (tx: DbClient) => {
@@ -387,6 +396,9 @@ export async function gradeAndRecordQuizSubmission(params: {
         correctCount += 1;
       } else {
         incorrectCount += 1;
+        if (expected) {
+          missedQuestionIds.push(ans.question_id);
+        }
       }
 
       if (expected) {
@@ -406,19 +418,25 @@ export async function gradeAndRecordQuizSubmission(params: {
         );
       }
     }
+
+    await captureMistakesToErrorNotebookTx(tx, params.userId, missedQuestionIds, now);
   });
 
   const total = params.answers.length;
+  const netScore = Number((correctCount - incorrectCount * negativeMarking).toFixed(2));
   const percentage =
     total > 0 ? Math.round((correctCount / total) * 10000) / 100 : 0;
 
   return {
     ok: true,
     recorded: true,
-    score: correctCount,
+    score: netScore,
+    raw_correct: correctCount,
     correct_count: correctCount,
     incorrect_count: incorrectCount,
     skipped_count: skippedCount,
+    negative_marking: negativeMarking,
+    captured_mistakes_count: new Set(missedQuestionIds).size,
     percentage,
   };
 }
