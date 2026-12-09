@@ -1,0 +1,204 @@
+{
+  "source_pdf": "Chapter 4-8.pdf",
+  "scale": "normalized_0_1000_ymin_xmin_ymax_xmax",
+  "figures": [
+    {
+      "page": 1,
+      "name": "mp-physical-divisions-map.png",
+      "title": "Physical Divisions of Madhya Pradesh",
+      "bbox": [105, 185, 405, 912]
+    },
+    {
+      "page": 1,
+      "name": "mp-central-india-plateau-map.png",
+      "title": "Central India Plateau Location Map",
+      "bbox": [755, 668, 916, 995]
+    },
+    {
+      "page": 2,
+      "name": "mp-bundelkhand-plateau-map.png",
+      "title": "Bundelkhand Plateau Location Map",
+      "bbox": [180, 602, 355, 950]
+    },
+    {
+      "page": 2,
+      "name": "mp-malwa-plateau-map.png",
+      "title": "Malwa Plateau Location Map",
+      "bbox": [676, 592, 848, 945]
+    },
+    {
+      "page": 3,
+      "name": "mp-rewa-panna-plateau-map.png",
+      "title": "Rewa-Panna Plateau Location Map",
+      "bbox": [182, 646, 360, 995]
+    },
+    {
+      "page": 3,
+      "name": "mp-narmada-valley-map.png",
+      "title": "Narmada Valley Location Map",
+      "bbox": [694, 635, 872, 992]
+    },
+    {
+      "page": 4,
+      "name": "mp-satpura-maikal-map.png",
+      "title": "Satpura-Maikal Region Location Map",
+      "bbox": [166, 668, 336, 995]
+    },
+    {
+      "page": 4,
+      "name": "mp-baghelkhand-plateau-map.png",
+      "title": "Baghelkhand Plateau Location Map",
+      "bbox": [465, 622, 642, 976]
+    },
+    {
+      "page": 6,
+      "name": "mp-mountain-ranges-map.png",
+      "title": "Mountain Ranges and Major Peaks of Madhya Pradesh",
+      "bbox": [102, 162, 395, 932]
+    },
+    {
+      "page": 6,
+      "name": "gorge-formation-diagram.png",
+      "title": "Formation of a Gorge (Abrasion, Hydraulic Action, Weathering)",
+      "bbox": [548, 584, 700, 972]
+    },
+    {
+      "page": 8,
+      "name": "vindhya-satpura-rift-valley-diagram.png",
+      "title": "Vindhya, Narmada Rift Valley, Satpura, Tapti, and Ajanta Ranges",
+      "bbox": [422, 30, 682, 495]
+    },
+    {
+      "page": 8,
+      "name": "mp-other-hills-map.png",
+      "title": "Other Hills of Madhya Pradesh",
+      "bbox": [684, 24, 942, 505]
+    },
+    {
+      "page": 9,
+      "name": "mp-geological-structure-map.png",
+      "title": "Geological Structure of Madhya Pradesh",
+      "bbox": [186, 215, 485, 898]
+    },
+    {
+      "page": 11,
+      "name": "mp-drainage-systems-map.png",
+      "title": "Drainage Systems of Madhya Pradesh",
+      "bbox": [202, 200, 514, 998]
+    },
+    {
+      "page": 13,
+      "name": "mp-major-rivers-map.png",
+      "title": "Major Rivers of Madhya Pradesh",
+      "bbox": [495, 88, 936, 995]
+    },
+    {
+      "page": 14,
+      "name": "mp-chambal-river-map.png",
+      "title": "Chambal River Basin, Tributaries, and Projects",
+      "bbox": [395, 422, 770, 995]
+    },
+    {
+      "page": 15,
+      "name": "mp-betwa-river-map.png",
+      "title": "Betwa River Basin, Tributaries, and Projects",
+      "bbox": [348, 495, 686, 998]
+    },
+    {
+      "page": 16,
+      "name": "mp-sindh-river-map.png",
+      "title": "Sindh River Basin and Tributaries",
+      "bbox": [58, 598, 412, 962]
+    },
+    {
+      "page": 16,
+      "name": "mp-ken-river-map.png",
+      "title": "Ken River Basin and Tributaries",
+      "bbox": [414, 595, 778, 962]
+    },
+    {
+      "page": 17,
+      "name": "mp-tons-river-map.png",
+      "title": "Tons (Tamsa) River Basin and Waterfalls",
+      "bbox": [144, 492, 466, 995]
+    },
+    {
+      "page": 18,
+      "name": "mp-son-river-map.png",
+      "title": "Son River Basin and Projects",
+      "bbox": [294, 438, 580, 948]
+    },
+    {
+      "page": 18,
+      "name": "mp-mahi-river-map.png",
+      "title": "Mahi River Basin and Tropic of Cancer",
+      "bbox": [642, 488, 912, 922]
+    },
+    {
+      "page": 19,
+      "name": "mp-narmada-tributaries-map.png",
+      "title": "Narmada River and Its Major Tributaries",
+      "bbox": [368, 120, 596, 998]
+    },
+    {
+      "page": 19,
+      "name": "mp-narmada-projects-map.png",
+      "title": "Major Projects on the Narmada River",
+      "bbox": [696, 102, 916, 998]
+    },
+    {
+      "page": 20,
+      "name": "mp-narmada-waterfalls-map.png",
+      "title": "Major Waterfalls on the Narmada River",
+      "bbox": [225, 48, 398, 948]
+    },
+    {
+      "page": 20,
+      "name": "mp-narmada-gorges-map.png",
+      "title": "Major Gorges on the Narmada River",
+      "bbox": [496, 48, 678, 955]
+    },
+    {
+      "page": 20,
+      "name": "mp-narmada-ghats-map.png",
+      "title": "Major Ghats on the Narmada River",
+      "bbox": [792, 48, 948, 952]
+    },
+    {
+      "page": 21,
+      "name": "mp-narmada-16-districts-map.png",
+      "title": "16 Districts Along the Narmada River in Madhya Pradesh",
+      "bbox": [108, 94, 274, 998]
+    },
+    {
+      "page": 22,
+      "name": "mp-tapti-river-map.png",
+      "title": "Tapti River Basin, Tributaries, and Projects",
+      "bbox": [454, 48, 670, 960]
+    },
+    {
+      "page": 23,
+      "name": "mp-wainganga-wardha-pranhita-map.png",
+      "title": "Wainganga, Wardha, and Pranhita River Systems",
+      "bbox": [72, 562, 438, 1000]
+    },
+    {
+      "page": 24,
+      "name": "mp-ken-betwa-link-map.png",
+      "title": "Ken-Betwa Link Project Map",
+      "bbox": [78, 542, 325, 956]
+    },
+    {
+      "page": 26,
+      "name": "river-anatomy-diagram.png",
+      "title": "River Anatomy: Source, Confluence, Meander, Oxbow, and Mouth",
+      "bbox": [74, 70, 242, 998]
+    },
+    {
+      "page": 28,
+      "name": "mp-major-dams-map.png",
+      "title": "Major Dam Projects of Madhya Pradesh",
+      "bbox": [112, 58, 470, 845]
+    }
+  ]
+}
