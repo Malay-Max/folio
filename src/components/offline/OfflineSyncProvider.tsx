@@ -44,6 +44,7 @@ export function OfflineSyncProvider() {
     void refreshQueueCount();
     if (navigator.onLine) {
       void runFlush();
+      void import("mermaid").catch(() => {});
     }
 
     const handleOnline = () => {
@@ -72,7 +73,7 @@ export function OfflineSyncProvider() {
   }
 
   return (
-    <div className="fixed bottom-20 md:bottom-4 left-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-lowest/95 backdrop-blur-md border border-outline-variant/40 shadow-lg text-xs">
+    <div className="fixed top-16 right-3 md:top-auto md:bottom-4 md:right-4 z-50 flex items-center gap-2 px-3 py-2 rounded-xl bg-surface-container-lowest/95 backdrop-blur-md border border-outline-variant/40 shadow-lg text-xs">
       {!online ? (
         <>
           <span className="material-symbols-outlined text-[16px] text-amber-600">

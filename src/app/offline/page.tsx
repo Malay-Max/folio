@@ -12,6 +12,12 @@ import { EmbeddedNoteQuiz } from "@/components/notes/EmbeddedNoteQuiz";
 
 function parseNoteRouteFromLocation(): { repoSlug: string; path: string } | null {
   if (typeof window === "undefined") return null;
+  const params = new URLSearchParams(window.location.search);
+  const queryRepo = params.get("repo");
+  const queryPath = params.get("path");
+  if (queryRepo && queryPath) {
+    return { repoSlug: queryRepo, path: queryPath };
+  }
   const m = window.location.pathname.match(/^\/r\/([^/]+)\/blob\/(.+)$/);
   if (!m) return null;
   const repoSlug = decodeURIComponent(m[1]);
@@ -76,7 +82,10 @@ export default function OfflinePage() {
             </div>
             <button
               type="button"
-              onClick={() => setActiveNote(null)}
+              onClick={() => {
+                setActiveNote(null);
+                window.history.replaceState(null, "", "/offline");
+              }}
               className="px-3 py-1.5 rounded-lg bg-surface-container-low hover:bg-surface-container text-on-surface font-medium"
             >
               All Offline Notes ({notes.length})
@@ -156,7 +165,14 @@ export default function OfflinePage() {
                 <button
                   key={n.key}
                   type="button"
-                  onClick={() => setActiveNote(n)}
+                  onClick={() => {
+                    setActiveNote(n);
+                    window.history.replaceState(
+                      null,
+                      "",
+                      `/offline?repo=${encodeURIComponent(n.repoSlug)}&path=${encodeURIComponent(n.path)}`
+                    );
+                  }}
                   className="w-full text-left p-3.5 rounded-xl bg-surface-container-low/50 hover:bg-surface-container border border-outline-variant/35 flex items-center justify-between gap-3 transition-colors"
                 >
                   <div className="min-w-0">

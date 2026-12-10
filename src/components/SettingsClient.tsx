@@ -11,6 +11,7 @@ import {
   flushOfflineSyncQueue,
   getOfflineStorageStats,
 } from "@/lib/offline/offline-store";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import type {
   AccessRuleRecord,
   RepositoryRecord,
@@ -110,6 +111,7 @@ export function SettingsClient({
   initialAuditLogs: AuditLogItem[];
 }) {
   const router = useRouter();
+  const isOnline = useOnlineStatus();
   const { prefs, updatePrefs } = useReaderPrefs();
   const [excludeInput, setExcludeInput] = useState("");
   const [offlineStats, setOfflineStats] = useState<{
@@ -647,7 +649,8 @@ export function SettingsClient({
           <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
-              disabled={offlineActionBusy || (offlineStats?.pendingQueueCount ?? 0) === 0}
+              disabled={!isOnline || offlineActionBusy || (offlineStats?.pendingQueueCount ?? 0) === 0}
+              title={!isOnline ? "Connect to internet to sync" : undefined}
               onClick={async () => {
                 setOfflineActionBusy(true);
                 try {

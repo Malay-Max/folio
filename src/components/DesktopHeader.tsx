@@ -4,6 +4,7 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { CommandPalette } from "./CommandPalette";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import type { UserRecord } from "@/lib/types";
 
 export function DesktopHeader({
@@ -17,6 +18,7 @@ export function DesktopHeader({
 }) {
   const router = useRouter();
   const pathname = usePathname();
+  const isOnline = useOnlineStatus();
   const [menuOpen, setMenuOpen] = useState(false);
   const [cmdOpen, setCmdOpen] = useState(false);
 
@@ -24,12 +26,13 @@ export function DesktopHeader({
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
+        if (!isOnline) return;
         setCmdOpen((v) => !v);
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [isOnline]);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -91,8 +94,10 @@ export function DesktopHeader({
           <div className="flex-1 max-w-xl mx-auto px-space-xs hidden md:block">
             <button
               type="button"
-              onClick={() => setCmdOpen(true)}
-              className="w-full flex items-center justify-between px-space-md py-space-xs bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface rounded-xl shadow-[0_1px_8px_rgba(0,0,0,0.02)] transition-colors group"
+              disabled={!isOnline}
+              title={!isOnline ? "Search requires internet connection" : "Search notes (⌘K)"}
+              onClick={() => isOnline && setCmdOpen(true)}
+              className="w-full flex items-center justify-between px-space-md py-space-xs bg-surface-container-low hover:bg-surface-container text-on-surface-variant hover:text-on-surface rounded-xl shadow-[0_1px_8px_rgba(0,0,0,0.02)] transition-colors group disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
             >
               <div className="flex items-center gap-space-sm">
                 <span className="material-symbols-outlined text-lg text-on-surface-variant group-hover:text-on-surface">
@@ -171,8 +176,10 @@ export function DesktopHeader({
                 <div className="h-px bg-outline-variant/40 my-1" />
                 <button
                   type="button"
+                  disabled={!isOnline}
+                  title={!isOnline ? "Sign out requires internet connection" : "Sign Out"}
                   onClick={handleLogout}
-                  className="flex items-center gap-space-sm px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-error font-ui-label-md transition-colors text-left"
+                  className="flex items-center gap-space-sm px-space-sm py-space-xs rounded-lg text-on-surface-variant hover:bg-surface-container-low hover:text-error font-ui-label-md transition-colors text-left disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
                 >
                   <span className="material-symbols-outlined text-[18px]">logout</span>
                   <span>Sign Out</span>

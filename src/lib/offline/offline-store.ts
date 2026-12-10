@@ -108,7 +108,7 @@ async function warmServiceWorkerCache(urls: string[]): Promise<void> {
   if (typeof window === "undefined" || urls.length === 0) return;
   try {
     if ("caches" in window) {
-      const cache = await caches.open("folio-offline-v2");
+      const cache = await caches.open("folio-offline-v3");
       await Promise.all(
         urls.map(async (u) => {
           try {
@@ -130,6 +130,59 @@ async function warmServiceWorkerCache(urls: string[]): Promise<void> {
     }
   } catch {
     // ignore cache warm errors
+  }
+}
+
+async function prewarmMermaidForNotes(notes: OfflineNoteRecord[]): Promise<void> {
+  if (typeof window === "undefined" || notes.length === 0) return;
+  const diagramSources = new Map<string, string>();
+  const regex = /data-mermaid-b64="([^"]+)"/g;
+
+  for (const note of notes) {
+    if (!note.html || !note.html.includes("data-mermaid-b64=")) continue;
+    let m: RegExpExecArray | null;
+    while ((m = regex.exec(note.html)) !== null) {
+      try {
+        const binary = atob(m[1]);
+        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0));
+        const source = new TextDecoder().decode(bytes).trim();
+        if (!source) continue;
+        const firstWord = source.split(/[\s\n{(]/)[0]?.toLowerCase() || "default";
+        if (!diagramSources.has(firstWord)) {
+          diagramSources.set(firstWord, source);
+        }
+      } catch {
+        // ignore decode errors
+      }
+    }
+  }
+
+  if (diagramSources.size === 0) return;
+
+  try {
+    const mod = await import("mermaid");
+    const mermaid = mod.default;
+    mermaid.initialize({ startOnLoad: false, securityLevel: "strict" });
+    let idx = 0;
+    for (const source of diagramSources.values()) {
+      try {
+        await mermaid.render(`folio-prewarm-mermaid-${Date.now()}-${idx++}`, source);
+      } catch {
+        // ignore invalid diagram syntax during prewarm
+      }
+    }
+
+    // Ensure newly fetched dynamic mermaid chunks are explicitly cached in SW
+    const loadedStaticUrls: string[] = [];
+    document.querySelectorAll("script[src^='/_next/static/'], link[href^='/_next/static/']").forEach((el) => {
+      const src = el.getAttribute("src") || el.getAttribute("href");
+      if (src) loadedStaticUrls.push(src);
+    });
+    if (loadedStaticUrls.length > 0) {
+      void warmServiceWorkerCache(Array.from(new Set(loadedStaticUrls)));
+    }
+  } catch {
+    // ignore prewarm errors
   }
 }
 
@@ -172,16 +225,18 @@ export async function downloadFolderBundle(
     tx.onerror = () => reject(tx.error || new Error("Failed writing offline bundle"));
   });
 
-  // Warm raw assets (images/maps/PDFs) & HTML note routes into Cache Storage
+  // Warm raw assets (images/maps/PDFs), app shell routes, & mermaid chunks into Cache Storage
   const cacheTargets = [
     ...(bundle.assetUrls || []),
     ...(bundle.noteRouteUrls || []),
     "/",
     "/practice",
     "/error-notebook",
+    "/settings",
     "/offline",
   ];
   void warmServiceWorkerCache(Array.from(new Set(cacheTargets)));
+  void prewarmMermaidForNotes(bundle.notes || []);
 
   emitOfflineEvent("folio:offline-updated");
 

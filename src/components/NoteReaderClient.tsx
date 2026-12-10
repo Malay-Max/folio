@@ -8,6 +8,7 @@ import { WorkspaceShell } from "./WorkspaceShell";
 import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
 import { NoteShareModal } from "./NoteShareModal";
 import { enqueueSyncAction } from "@/lib/offline/offline-store";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 import type {
   HeadingItem,
   RepositoryRecord,
@@ -56,6 +57,7 @@ export function NoteReaderClient({
   note: NotePayload;
 }) {
   const { prefs, updatePrefs, cycleFontSize } = useReaderPrefs();
+  const isOnline = useOnlineStatus();
   const [bookmarked, setBookmarked] = useState(note.isBookmarked);
   const [completed, setCompleted] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -288,9 +290,11 @@ export function NoteReaderClient({
       {/* Bookmark Opened Note Action */}
       <button
         type="button"
+        disabled={!isOnline}
+        title={!isOnline ? "Bookmarks require internet connection" : undefined}
         onClick={toggleBookmark}
         aria-label={bookmarked ? "Remove bookmark" : "Bookmark this note"}
-        className={`w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm ${
+        className={`w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none ${
           bookmarked
             ? "bg-primary text-on-primary"
             : "bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40"
@@ -328,8 +332,10 @@ export function NoteReaderClient({
       {/* Share Single Note */}
       <button
         type="button"
+        disabled={!isOnline}
+        title={!isOnline ? "Share links require internet connection" : undefined}
         onClick={() => setShareOpen(true)}
-        className="w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40"
+        className="w-full py-2 px-space-sm rounded-xl font-ui-label-md flex items-center justify-center gap-2 transition-colors shadow-sm bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40 disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none"
       >
         <span className="material-symbols-outlined text-[18px]">share</span>
         <span>Share Note</span>
@@ -729,9 +735,11 @@ export function NoteReaderClient({
             </button>
             <button
               type="button"
+              disabled={!isOnline}
               aria-label="Bookmark note"
+              title={!isOnline ? "Bookmarks require internet connection" : undefined}
               onClick={toggleBookmark}
-              className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors ${
+              className={`w-11 h-11 flex items-center justify-center rounded-lg transition-colors disabled:opacity-40 disabled:cursor-not-allowed disabled:pointer-events-none ${
                 bookmarked
                   ? "bg-primary text-on-primary"
                   : "bg-surface-container-low text-on-surface-variant"

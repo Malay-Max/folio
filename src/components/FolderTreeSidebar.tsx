@@ -13,6 +13,7 @@ import {
   getOfflineNotesMapForRepo,
   removeFolderOfflineCache,
 } from "@/lib/offline/offline-store";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
 
 interface BookmarkItem {
   repositoryId: string;
@@ -75,6 +76,7 @@ function TreeBranch({
   bookmarkedSet,
   progressMap,
   offlineNotesMap,
+  isOnline,
   downloadingPath,
   onDownloadFolder,
   onRemoveFolderOffline,
@@ -91,6 +93,7 @@ function TreeBranch({
   bookmarkedSet: Set<string>;
   progressMap: Record<string, NoteProgressRecord>;
   offlineNotesMap: Record<string, OfflineNoteSummary>;
+  isOnline: boolean;
   downloadingPath: string | null;
   onDownloadFolder: (folderPath: string) => void;
   onRemoveFolderOffline: (folderPath: string) => void;
@@ -116,57 +119,91 @@ function TreeBranch({
       .split("/")
       .map((s) => encodeURIComponent(s))
       .join("/");
-    const href = `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
+    const isCachedOffline = Boolean(offlineNotesMap[node.path]);
+    const isDisabledOffline = !isOnline && !isCachedOffline;
+    const href =
+      !isOnline && isCachedOffline
+        ? `/offline?repo=${encodeURIComponent(repoSlug)}&path=${encodeURIComponent(node.path)}`
+        : `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
 
     return (
       <div
         data-active-tree-item={isActive ? "true" : undefined}
         className={`group/file flex items-center justify-between gap-1 px-2 py-1.5 min-h-[44px] md:min-h-0 rounded-lg transition-all ${
-          isActive
-            ? "bg-surface-container-lowest text-primary shadow-sm font-semibold"
-            : isPending
-              ? "bg-primary-fixed/50 text-primary font-medium animate-pulse"
-              : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
+          isDisabledOffline
+            ? "opacity-40 cursor-not-allowed text-on-surface-variant"
+            : isActive
+              ? "bg-surface-container-lowest text-primary shadow-sm font-semibold"
+              : isPending
+                ? "bg-primary-fixed/50 text-primary font-medium animate-pulse"
+                : "text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
         }`}
       >
-        <Link
-          href={href}
-          onClick={() => {
-            onSelectFile?.(node.path);
-            onNavigate?.();
-          }}
-          className="flex items-center gap-2 min-w-0 flex-1 py-0.5 active:scale-[0.99] transition-transform"
-        >
+        {isDisabledOffline ? (
           <span
-            className={`material-symbols-outlined text-[16px] shrink-0 ${
-              isActive ? "text-primary" : "text-on-surface-variant"
-            }`}
-            style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            aria-disabled="true"
+            title="Not downloaded for offline access"
+            className="flex items-center gap-2 min-w-0 flex-1 py-0.5 select-none pointer-events-none"
           >
-            {node.extension === ".md" || node.extension === ".mdx"
-              ? isActive
-                ? "article"
-                : "description"
-              : node.extension === ".pdf"
-                ? "picture_as_pdf"
-                : "image"}
+            <span className="material-symbols-outlined text-[16px] shrink-0 text-on-surface-variant">
+              {node.extension === ".md" || node.extension === ".mdx"
+                ? "description"
+                : node.extension === ".pdf"
+                  ? "picture_as_pdf"
+                  : "image"}
+            </span>
+            <span className="truncate font-ui-body text-ui-body">
+              {node.name}
+            </span>
           </span>
-          <span className="truncate font-ui-body text-ui-body">
-            {node.name}
-          </span>
-        </Link>
+        ) : (
+          <Link
+            href={href}
+            onClick={() => {
+              onSelectFile?.(node.path);
+              onNavigate?.();
+            }}
+            className="flex items-center gap-2 min-w-0 flex-1 py-0.5 active:scale-[0.99] transition-transform"
+          >
+            <span
+              className={`material-symbols-outlined text-[16px] shrink-0 ${
+                isActive ? "text-primary" : "text-on-surface-variant"
+              }`}
+              style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+            >
+              {node.extension === ".md" || node.extension === ".mdx"
+                ? isActive
+                  ? "article"
+                  : "description"
+                : node.extension === ".pdf"
+                  ? "picture_as_pdf"
+                  : "image"}
+            </span>
+            <span className="truncate font-ui-body text-ui-body">
+              {node.name}
+            </span>
+          </Link>
+        )}
 
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
+            disabled={!isOnline}
             aria-label={isBookmarked ? "Remove bookmark" : "Bookmark note"}
-            title={isBookmarked ? "Remove bookmark" : "Bookmark note"}
+            title={
+              !isOnline
+                ? "Bookmarks require internet connection"
+                : isBookmarked
+                  ? "Remove bookmark"
+                  : "Bookmark note"
+            }
             onClick={(e) => {
               e.preventDefault();
               e.stopPropagation();
+              if (!isOnline) return;
               onToggleBookmark(node.path, node.name);
             }}
-            className={`w-7 h-7 rounded flex items-center justify-center transition-opacity ${
+            className={`w-7 h-7 rounded flex items-center justify-center transition-opacity disabled:opacity-30 disabled:pointer-events-none ${
               isBookmarked
                 ? "opacity-100 text-primary hover:bg-primary-fixed/60"
                 : "opacity-0 group-hover/file:opacity-100 focus:opacity-100 text-on-surface-variant hover:text-primary hover:bg-surface-container-lowest"
@@ -282,7 +319,7 @@ function TreeBranch({
         {offlineStats.totalFiles > 0 && (
           <button
             type="button"
-            disabled={downloadingPath !== null}
+            disabled={downloadingPath !== null || (!isOnline && offlineStats.state !== "downloaded")}
             onClick={(e) => {
               e.stopPropagation();
               if (offlineStats.state === "downloaded") {
@@ -292,20 +329,22 @@ function TreeBranch({
               }
             }}
             title={
-              isDownloadingThis
-                ? "Downloading folder..."
-                : offlineStats.state === "downloaded"
-                  ? "Downloaded for offline use (click to remove offline copy)"
-                  : offlineStats.state === "partial"
-                    ? `Partially downloaded (${offlineStats.downloadedCount}/${offlineStats.totalFiles}) — ${offlineStats.outdatedOrMissingCount} new/updated notes available. Click to download`
-                    : `Download folder (${offlineStats.totalFiles} notes & attached quizzes) for offline use`
+              !isOnline && offlineStats.state !== "downloaded"
+                ? "Connect to internet to download"
+                : isDownloadingThis
+                  ? "Downloading folder..."
+                  : offlineStats.state === "downloaded"
+                    ? "Downloaded for offline use (click to remove offline copy)"
+                    : offlineStats.state === "partial"
+                      ? `Partially downloaded (${offlineStats.downloadedCount}/${offlineStats.totalFiles}) — ${offlineStats.outdatedOrMissingCount} new/updated notes available. Click to download`
+                      : `Download folder (${offlineStats.totalFiles} notes & attached quizzes) for offline use`
             }
             aria-label={
               offlineStats.state === "downloaded"
                 ? `Remove offline copy of ${node.name}`
                 : `Download ${node.name} for offline access`
             }
-            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-all ${
+            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
               isDownloadingThis
                 ? "text-primary"
                 : offlineStats.state === "downloaded"
@@ -345,6 +384,7 @@ function TreeBranch({
               bookmarkedSet={bookmarkedSet}
               progressMap={progressMap}
               offlineNotesMap={offlineNotesMap}
+              isOnline={isOnline}
               downloadingPath={downloadingPath}
               onDownloadFolder={onDownloadFolder}
               onRemoveFolderOffline={onRemoveFolderOffline}
@@ -386,6 +426,7 @@ export function FolderTreeSidebar({
   const [offlineNotesMap, setOfflineNotesMap] = useState<Record<string, OfflineNoteSummary>>({});
   const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
   const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
+  const isOnline = useOnlineStatus();
   const treeContainerRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -679,6 +720,7 @@ export function FolderTreeSidebar({
               bookmarkedSet={bookmarkedSet}
               progressMap={progressMap}
               offlineNotesMap={offlineNotesMap}
+              isOnline={isOnline}
               downloadingPath={downloadingPath}
               onDownloadFolder={(fp) => void handleDownloadFolder(fp)}
               onRemoveFolderOffline={(fp) => void handleRemoveFolderOffline(fp)}
@@ -719,10 +761,41 @@ export function FolderTreeSidebar({
                   .split("/")
                   .map((s) => encodeURIComponent(s))
                   .join("/");
+                const bmCached =
+                  bm.repoSlug === activeRepo?.slug && Boolean(offlineNotesMap[bm.path]);
+                const bmDisabled = !isOnline && !bmCached;
+                const bmHref =
+                  !isOnline && bmCached
+                    ? `/offline?repo=${encodeURIComponent(bm.repoSlug)}&path=${encodeURIComponent(bm.path)}`
+                    : `/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`;
+
+                if (bmDisabled) {
+                  return (
+                    <span
+                      key={`${bm.repositoryId}-${bm.path}`}
+                      aria-disabled="true"
+                      title="Not downloaded for offline access"
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant opacity-40 cursor-not-allowed select-none"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="material-symbols-outlined text-sm text-primary shrink-0"
+                          style={{ fontVariationSettings: "'FILL' 1" }}
+                        >
+                          bookmark
+                        </span>
+                        <span className="font-ui-body text-ui-body truncate">
+                          {bm.title}
+                        </span>
+                      </div>
+                    </span>
+                  );
+                }
+
                 return (
                   <Link
                     key={`${bm.repositoryId}-${bm.path}`}
-                    href={`/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`}
+                    href={bmHref}
                     onClick={onNavigate}
                     className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
                   >
