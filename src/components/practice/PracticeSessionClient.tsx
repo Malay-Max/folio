@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import Link from "next/link";
 import { ACTIVE_PRACTICE_STORAGE_KEY, type PracticeMode } from "./PracticeLaunchpad";
 import { MobileBottomNav } from "../MobileNav";
+import { enqueueSyncAction } from "@/lib/offline/offline-store";
 
 interface PracticeOption {
   key: string;
@@ -39,6 +40,7 @@ interface SubmitSummary {
   negative_marking: number;
   captured_mistakes_count: number;
   percentage: number;
+  queuedOffline?: boolean;
 }
 
 function formatClock(totalSeconds: number): string {
@@ -98,55 +100,91 @@ export function PracticeSessionClient() {
     const spent = Math.max(1, Math.round((Date.now() - startTimeRef.current) / 1000));
     setElapsedSeconds(spent);
 
+    const requestBody = {
+      session_type: session.mode,
+      time_spent_seconds: spent,
+      negative_marking: session.negativeMarking || 0,
+      record_leaderboard_session: true,
+      repo_slug: session.selectedNotes[0]?.repoSlug,
+      session_label:
+        session.selectedNotes.length === 1
+          ? session.selectedNotes[0].path
+          : `${session.mode === "timed_exam" ? "Mock Test" : "Quiz"} (${session.selectedNotes.length} notes)`,
+      answers: session.questions.map((q) => ({
+        question_id: q.id,
+        selected_option_key: answers[q.id] ?? null,
+      })),
+    };
+
+    const computeLocalSummary = (queuedOffline: boolean): SubmitSummary => {
+      let c = 0;
+      let inc = 0;
+      let sk = 0;
+      for (const q of session.questions) {
+        const sel = answers[q.id];
+        if (!sel) sk += 1;
+        else if (sel === q.correct_option_key.toUpperCase()) c += 1;
+        else inc += 1;
+      }
+      const neg = session.negativeMarking || 0;
+      return {
+        score: Number((c - inc * neg).toFixed(2)),
+        raw_correct: c,
+        correct_count: c,
+        incorrect_count: inc,
+        skipped_count: sk,
+        negative_marking: neg,
+        captured_mistakes_count: inc,
+        percentage:
+          session.questions.length > 0
+            ? Math.round((c / session.questions.length) * 10000) / 100
+            : 0,
+        queuedOffline,
+      };
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueueSyncAction({
+          type: "QUIZ_SUBMIT",
+          url: "/api/quizzes/submit",
+          method: "POST",
+          body: requestBody,
+          label: requestBody.session_label,
+        });
+        setSubmitSummary(computeLocalSummary(true));
+        setPhase("summary");
+        return;
+      }
+
       const res = await fetch("/api/quizzes/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          session_type: session.mode,
-          time_spent_seconds: spent,
-          negative_marking: session.negativeMarking || 0,
-          record_leaderboard_session: true,
-          repo_slug: session.selectedNotes[0]?.repoSlug,
-          session_label:
-            session.selectedNotes.length === 1
-              ? session.selectedNotes[0].path
-              : `${session.mode === "timed_exam" ? "Mock Test" : "Quiz"} (${session.selectedNotes.length} notes)`,
-          answers: session.questions.map((q) => ({
-            question_id: q.id,
-            selected_option_key: answers[q.id] ?? null,
-          })),
-        }),
+        body: JSON.stringify(requestBody),
       });
       if (res.ok) {
         const data = (await res.json()) as SubmitSummary;
         setSubmitSummary(data);
       } else {
-        // Fallback local tally if offline
-        let c = 0;
-        let inc = 0;
-        let sk = 0;
-        for (const q of session.questions) {
-          const sel = answers[q.id];
-          if (!sel) sk += 1;
-          else if (sel === q.correct_option_key.toUpperCase()) c += 1;
-          else inc += 1;
-        }
-        const neg = session.negativeMarking || 0;
-        setSubmitSummary({
-          score: Number((c - inc * neg).toFixed(2)),
-          raw_correct: c,
-          correct_count: c,
-          incorrect_count: inc,
-          skipped_count: sk,
-          negative_marking: neg,
-          captured_mistakes_count: inc,
-          percentage:
-            session.questions.length > 0
-              ? Math.round((c / session.questions.length) * 10000) / 100
-              : 0,
+        await enqueueSyncAction({
+          type: "QUIZ_SUBMIT",
+          url: "/api/quizzes/submit",
+          method: "POST",
+          body: requestBody,
+          label: requestBody.session_label,
         });
+        setSubmitSummary(computeLocalSummary(true));
       }
+      setPhase("summary");
+    } catch {
+      await enqueueSyncAction({
+        type: "QUIZ_SUBMIT",
+        url: "/api/quizzes/submit",
+        method: "POST",
+        body: requestBody,
+        label: requestBody.session_label,
+      });
+      setSubmitSummary(computeLocalSummary(true));
       setPhase("summary");
     } finally {
       setSubmitting(false);
@@ -588,6 +626,15 @@ export function PracticeSessionClient() {
                 </div>
               </div>
             </div>
+
+            {submitSummary.queuedOffline && (
+              <div className="p-3 rounded-xl bg-amber-500/10 border border-amber-500/30 text-xs text-amber-800 dark:text-amber-200 flex items-center gap-2">
+                <span className="material-symbols-outlined text-[16px]">cloud_upload</span>
+                <span>
+                  Offline mode: your attempt is saved in the sync queue and will automatically upload to Folio &amp; your Error Notebook when back online.
+                </span>
+              </div>
+            )}
 
             {submitSummary.captured_mistakes_count > 0 && (
               <div className="p-3.5 rounded-xl bg-tertiary-fixed/40 border border-tertiary/30 flex flex-wrap items-center justify-between gap-2 text-xs">

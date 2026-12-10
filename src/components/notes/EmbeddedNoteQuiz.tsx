@@ -1,6 +1,12 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import {
+  cacheFetchedQuestionsIntoOfflineStore,
+  enqueueSyncAction,
+  getOfflineQuestions,
+  type OfflineQuizQuestion,
+} from "@/lib/offline/offline-store";
 
 interface RawOption {
   key?: string;
@@ -161,19 +167,47 @@ export function EmbeddedNoteQuiz({
         }
         params.set("shuffle", targetMode === "quiz" ? "true" : "false");
 
-        const res = await fetch(`/api/quizzes/quiz?${params.toString()}`, {
-          cache: "no-store",
-        });
-        const data = (await res.json()) as {
-          questions?: RawQuestion[];
-          error?: string;
-        };
-
-        if (!res.ok) {
-          throw new Error(data.error || `Failed to load quiz (${res.status})`);
+        let loadedQuestions: RawQuestion[] = [];
+        if (typeof navigator !== "undefined" && !navigator.onLine) {
+          const offlineRes = await getOfflineQuestions({
+            subUnitIds,
+            unitIds,
+            limit,
+            shuffle: targetMode === "quiz",
+          });
+          loadedQuestions = offlineRes.questions as unknown as RawQuestion[];
+        } else {
+          try {
+            const res = await fetch(`/api/quizzes/quiz?${params.toString()}`, {
+              cache: "no-store",
+            });
+            const data = (await res.json()) as {
+              questions?: RawQuestion[];
+              error?: string;
+            };
+            if (!res.ok) {
+              throw new Error(data.error || `Failed to load quiz (${res.status})`);
+            }
+            loadedQuestions = data.questions ?? [];
+            void cacheFetchedQuestionsIntoOfflineStore(
+              loadedQuestions as unknown as OfflineQuizQuestion[]
+            );
+          } catch (onlineErr) {
+            const offlineRes = await getOfflineQuestions({
+              subUnitIds,
+              unitIds,
+              limit,
+              shuffle: targetMode === "quiz",
+            });
+            if (offlineRes.questions.length > 0) {
+              loadedQuestions = offlineRes.questions as unknown as RawQuestion[];
+            } else {
+              throw onlineErr;
+            }
+          }
         }
 
-        const normalized = (data.questions ?? []).map(normalizeQuestion);
+        const normalized = loadedQuestions.map(normalizeQuestion);
         setQuestions(normalized);
         setCurrentIndex(0);
         setAnswers({});
@@ -240,7 +274,57 @@ export function EmbeddedNoteQuiz({
       })),
     };
 
+    let localCorrect = 0;
+    for (const q of questions) {
+      if (answers[q.id] === q.correctKey) localCorrect += 1;
+    }
+    const localPct =
+      questions.length > 0 ? Math.round((localCorrect / questions.length) * 100) : 0;
+
+    const queueOfflineProgressAndSubmit = async () => {
+      await enqueueSyncAction({
+        type: "QUIZ_SUBMIT",
+        url: "/api/quizzes/submit",
+        method: "POST",
+        body: payload as unknown as Record<string, unknown>,
+        label: notePath || "Note Practice Quiz",
+      });
+      if (repoSlug && notePath && questions.length > 0) {
+        await enqueueSyncAction({
+          type: "PROGRESS_UPDATE",
+          url: "/api/me/progress",
+          method: "POST",
+          body: {
+            repoSlug,
+            path: notePath,
+            quizScorePct: localPct,
+            quizQuestionsAttempted: questions.length,
+            quizQuestionsCorrect: localCorrect,
+          },
+          label: `Progress for ${notePath}`,
+        });
+        window.dispatchEvent(
+          new CustomEvent("folio:progress-updated", {
+            detail: { repoSlug, path: notePath, quizScorePct: localPct },
+          })
+        );
+      }
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await queueOfflineProgressAndSubmit();
+        setSubmitError("Saved offline — queued to sync when back online.");
+        setSubmitResult({
+          recorded: false,
+          score: localCorrect,
+          correct_count: localCorrect,
+          incorrect_count: questions.length - localCorrect,
+          percentage: localPct,
+        });
+        return;
+      }
+
       const res = await fetch("/api/quizzes/submit", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -256,14 +340,10 @@ export function EmbeddedNoteQuiz({
 
       // Always record mastery percentage in Folio's note_progress for tree badges & review queue
       if (repoSlug && notePath && questions.length > 0) {
-        let localCorrect = 0;
-        for (const q of questions) {
-          if (answers[q.id] === q.correctKey) localCorrect += 1;
-        }
         const pct =
           typeof data.percentage === "number"
             ? Math.round(data.percentage)
-            : Math.round((localCorrect / questions.length) * 100);
+            : localPct;
         void fetch("/api/me/progress", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -282,13 +362,20 @@ export function EmbeddedNoteQuiz({
         );
       }
     } catch {
-      setSubmitError("Network error while syncing attempt.");
-      setSubmitResult({ recorded: false });
+      await queueOfflineProgressAndSubmit();
+      setSubmitError("Offline — saved to sync queue and will upload when online.");
+      setSubmitResult({
+        recorded: false,
+        score: localCorrect,
+        correct_count: localCorrect,
+        incorrect_count: questions.length - localCorrect,
+        percentage: localPct,
+      });
     } finally {
       setSubmitting(false);
       setMode("summary");
     }
-  }, [answers, questions]);
+  }, [answers, notePath, questions, repoSlug]);
 
   const handleNext = useCallback(() => {
     if (mode !== "quiz") return;

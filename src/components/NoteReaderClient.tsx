@@ -7,6 +7,7 @@ import { MarkdownRenderer } from "./MarkdownRenderer";
 import { WorkspaceShell } from "./WorkspaceShell";
 import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
 import { NoteShareModal } from "./NoteShareModal";
+import { enqueueSyncAction } from "@/lib/offline/offline-store";
 import type {
   HeadingItem,
   RepositoryRecord,
@@ -225,17 +226,38 @@ export function NoteReaderClient({
         },
       })
     );
-    const res = await fetch("/api/me/progress", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        repoSlug: note.repository.slug,
-        path: note.path,
-        completed: next,
-      }),
-    });
-    if (!res.ok) {
-      setCompleted(!next);
+    const body = {
+      repoSlug: note.repository.slug,
+      path: note.path,
+      completed: next,
+    };
+    try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await enqueueSyncAction({
+          type: "PROGRESS_UPDATE",
+          url: "/api/me/progress",
+          method: "POST",
+          body,
+          label: `Completed state for ${note.path}`,
+        });
+        return;
+      }
+      const res = await fetch("/api/me/progress", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(body),
+      });
+      if (!res.ok) {
+        setCompleted(!next);
+      }
+    } catch {
+      await enqueueSyncAction({
+        type: "PROGRESS_UPDATE",
+        url: "/api/me/progress",
+        method: "POST",
+        body,
+        label: `Completed state for ${note.path}`,
+      });
     }
   };
 

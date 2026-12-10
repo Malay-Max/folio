@@ -97,6 +97,7 @@ export interface TreeNode {
   displayName: string;
   nodeType: NodeType;
   extension: string;
+  contentSha?: string;
   readingMinutes?: number;
   children?: TreeNode[];
   fileCount?: number;

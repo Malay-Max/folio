@@ -318,6 +318,7 @@ export function buildPrunedTree(
       displayName: node.name,
       nodeType: "FILE",
       extension: node.extension,
+      contentSha: node.contentSha,
       readingMinutes: node.readingMinutes || 1,
     };
 

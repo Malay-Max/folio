@@ -3,6 +3,10 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import {
+  buildOfflinePracticeSession,
+  buildOfflineQuizNotesTrees,
+} from "@/lib/offline/offline-store";
 import type { TreeNode } from "@/lib/types";
 
 interface QuizNoteMeta {
@@ -238,12 +242,26 @@ export function PracticeLaunchpad({
     setLoadingTree(true);
     setTreeError(null);
     try {
-      const res = await fetch("/api/practice/notes-tree", { cache: "no-store" });
-      if (!res.ok) {
-        throw new Error(`Failed to load notes tree (${res.status})`);
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        const offlineTree = await buildOfflineQuizNotesTrees();
+        setRepos(offlineTree.repos || []);
+        return;
       }
-      const data = (await res.json()) as { repos: QuizRepoTree[] };
-      setRepos(data.repos || []);
+      try {
+        const res = await fetch("/api/practice/notes-tree", { cache: "no-store" });
+        if (!res.ok) {
+          throw new Error(`Failed to load notes tree (${res.status})`);
+        }
+        const data = (await res.json()) as { repos: QuizRepoTree[] };
+        setRepos(data.repos || []);
+      } catch (onlineErr) {
+        const offlineTree = await buildOfflineQuizNotesTrees();
+        if (offlineTree.repos.length > 0) {
+          setRepos(offlineTree.repos);
+        } else {
+          throw onlineErr;
+        }
+      }
     } catch (err) {
       setTreeError(
         err instanceof Error ? err.message : "Could not load quiz-linked notes."
@@ -352,19 +370,48 @@ export function PracticeLaunchpad({
     if (!modalMode || selectionsPayload.length === 0) return;
     setLaunching(true);
     setLaunchError(null);
+    const targetCount = Math.max(1, Math.min(totalQuestionsPool || 500, questionCount));
     try {
-      const res = await fetch("/api/practice/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+      let data: {
+        selectedNotes: Array<{ repoId: string; repoSlug: string; path: string; title: string }>;
+        questions: unknown[];
+        totalAvailable: number;
+      };
+
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        data = await buildOfflinePracticeSession({
           selections: selectionsPayload,
-          questionCount: Math.max(1, Math.min(totalQuestionsPool || 500, questionCount)),
+          count: targetCount,
           shuffle: true,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to generate practice session.");
+        });
+      } else {
+        try {
+          const res = await fetch("/api/practice/start", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              selections: selectionsPayload,
+              questionCount: targetCount,
+              shuffle: true,
+            }),
+          });
+          const json = await res.json();
+          if (!res.ok) {
+            throw new Error(json.error || "Failed to generate practice session.");
+          }
+          data = json;
+        } catch (onlineErr) {
+          const offlineData = await buildOfflinePracticeSession({
+            selections: selectionsPayload,
+            count: targetCount,
+            shuffle: true,
+          });
+          if (offlineData.questions.length > 0) {
+            data = offlineData;
+          } else {
+            throw onlineErr;
+          }
+        }
       }
 
       const sessionPayload = {

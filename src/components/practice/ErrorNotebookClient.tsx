@@ -1,8 +1,14 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import type { ErrorNotebookEntryView } from "@/lib/db/practice-queries";
+import {
+  cacheErrorNotebookEntriesOffline,
+  enqueueSyncAction,
+  getOfflineErrorNotebookEntries,
+  recordOfflineErrorNotebookReviewLocal,
+} from "@/lib/offline/offline-store";
 
 type TabFilter = "due" | "review" | "mastered" | "all";
 
@@ -61,7 +67,34 @@ export function ErrorNotebookClient({
     graduatedToMastered: boolean;
   } | null>(null);
 
+  useEffect(() => {
+    if (initialEntries.length > 0) {
+      void cacheErrorNotebookEntriesOffline(initialEntries);
+    } else if (typeof navigator !== "undefined" && !navigator.onLine) {
+      void getOfflineErrorNotebookEntries().then((cached) => {
+        if (cached.length > 0) {
+          setEntries(cached);
+          setSummary({
+            dueCount: cached.filter((e) => e.isDue).length,
+            reviewCount: cached.filter((e) => e.status === "REVIEW").length,
+            masteredCount: cached.filter((e) => e.status === "MASTERED").length,
+          });
+        }
+      });
+    }
+  }, [initialEntries]);
+
   const refreshNotebook = async () => {
+    if (typeof navigator !== "undefined" && !navigator.onLine) {
+      const cached = await getOfflineErrorNotebookEntries();
+      setEntries(cached);
+      setSummary({
+        dueCount: cached.filter((e) => e.isDue).length,
+        reviewCount: cached.filter((e) => e.status === "REVIEW").length,
+        masteredCount: cached.filter((e) => e.status === "MASTERED").length,
+      });
+      return;
+    }
     const res = await fetch("/api/error-notebook?filter=all", { cache: "no-store" });
     if (res.ok) {
       const data = (await res.json()) as {
@@ -70,6 +103,7 @@ export function ErrorNotebookClient({
       };
       setSummary(data.summary);
       setEntries(data.entries);
+      void cacheErrorNotebookEntriesOffline(data.entries);
     }
   };
 
@@ -107,15 +141,36 @@ export function ErrorNotebookClient({
     setPickedKey(key.toUpperCase());
     setSubmittingReview(true);
 
+    const payload = {
+      questionId: activeCard.questionId,
+      selectedOptionKey: key.toUpperCase(),
+      quality: 4,
+    };
+
+    const runOfflineFallback = async () => {
+      await enqueueSyncAction({
+        type: "ERROR_REVIEW",
+        url: "/api/error-notebook/review",
+        method: "POST",
+        body: payload,
+        label: `Error Notebook review`,
+      });
+      const localRes = await recordOfflineErrorNotebookReviewLocal(payload);
+      if (localRes) {
+        setLastOutcome(localRes);
+        void refreshNotebook();
+      }
+    };
+
     try {
+      if (typeof navigator !== "undefined" && !navigator.onLine) {
+        await runOfflineFallback();
+        return;
+      }
       const res = await fetch("/api/error-notebook/review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          questionId: activeCard.questionId,
-          selectedOptionKey: key.toUpperCase(),
-          quality: 4,
-        }),
+        body: JSON.stringify(payload),
       });
       if (res.ok) {
         const result = (await res.json()) as {
@@ -127,7 +182,11 @@ export function ErrorNotebookClient({
         };
         setLastOutcome(result);
         void refreshNotebook();
+      } else {
+        await runOfflineFallback();
       }
+    } catch {
+      await runOfflineFallback();
     } finally {
       setSubmittingReview(false);
     }

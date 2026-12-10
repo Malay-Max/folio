@@ -6,6 +6,11 @@ import { useRouter } from "next/navigation";
 import { useReaderPrefs, ThemeQuickPill } from "./ThemeProvider";
 import { AppSelect } from "./AppSelect";
 import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
+import {
+  clearAllOfflineData,
+  flushOfflineSyncQueue,
+  getOfflineStorageStats,
+} from "@/lib/offline/offline-store";
 import type {
   AccessRuleRecord,
   RepositoryRecord,
@@ -107,6 +112,29 @@ export function SettingsClient({
   const router = useRouter();
   const { prefs, updatePrefs } = useReaderPrefs();
   const [excludeInput, setExcludeInput] = useState("");
+  const [offlineStats, setOfflineStats] = useState<{
+    notesCount: number;
+    topicsCount: number;
+    questionsCount: number;
+    pendingQueueCount: number;
+  } | null>(null);
+  const [offlineActionBusy, setOfflineActionBusy] = useState(false);
+
+  const loadOfflineStats = async () => {
+    const s = await getOfflineStorageStats().catch(() => null);
+    if (s) setOfflineStats(s);
+  };
+
+  React.useEffect(() => {
+    void loadOfflineStats();
+    const onUpd = () => void loadOfflineStats();
+    window.addEventListener("folio:offline-updated", onUpd);
+    window.addEventListener("folio:queue-updated", onUpd);
+    return () => {
+      window.removeEventListener("folio:offline-updated", onUpd);
+      window.removeEventListener("folio:queue-updated", onUpd);
+    };
+  }, []);
   const excludedFolders =
     prefs.excludedFolders ?? DEFAULT_USER_PREFERENCES.excludedFolders ?? [];
 
@@ -584,6 +612,76 @@ export function SettingsClient({
               Add Folder
             </button>
           </form>
+        </div>
+
+        {/* Offline Storage & Sync Queue */}
+        <div className="pt-space-sm border-t border-outline-variant/30 space-y-2.5">
+          <div>
+            <label className="block font-ui-label-sm uppercase text-on-surface-variant font-semibold">
+              Offline Storage &amp; Sync Queue
+            </label>
+            <p className="text-xs text-on-surface-variant">
+              Folders downloaded from the sidebar store notes, images, and attached quizzes locally for offline reading and mock tests.
+            </p>
+          </div>
+          <div className="grid grid-cols-3 gap-2 text-xs">
+            <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+              <div className="text-[11px] text-on-surface-variant">Cached Notes</div>
+              <div className="text-base font-bold text-on-surface">
+                {offlineStats?.notesCount ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+              <div className="text-[11px] text-on-surface-variant">Cached Qs</div>
+              <div className="text-base font-bold text-on-surface">
+                {offlineStats?.questionsCount ?? 0}
+              </div>
+            </div>
+            <div className="p-2.5 rounded-xl bg-surface-container-low border border-outline-variant/30">
+              <div className="text-[11px] text-on-surface-variant">Sync Queue</div>
+              <div className="text-base font-bold text-amber-600">
+                {offlineStats?.pendingQueueCount ?? 0}
+              </div>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              disabled={offlineActionBusy || (offlineStats?.pendingQueueCount ?? 0) === 0}
+              onClick={async () => {
+                setOfflineActionBusy(true);
+                try {
+                  const res = await flushOfflineSyncQueue();
+                  await loadOfflineStats();
+                  setStatusBanner(
+                    `Synced ${res.syncedCount} offline items (${res.remainingCount} remaining).`
+                  );
+                } finally {
+                  setOfflineActionBusy(false);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90 disabled:opacity-40"
+            >
+              Sync Queued Results Now
+            </button>
+            <button
+              type="button"
+              disabled={offlineActionBusy}
+              onClick={async () => {
+                setOfflineActionBusy(true);
+                try {
+                  await clearAllOfflineData(false);
+                  await loadOfflineStats();
+                  setStatusBanner("Cleared downloaded offline notes & quizzes cache.");
+                } finally {
+                  setOfflineActionBusy(false);
+                }
+              }}
+              className="px-3.5 py-2 rounded-xl border border-outline-variant/50 bg-surface-container-low hover:bg-surface-container text-xs font-medium text-on-surface disabled:opacity-40"
+            >
+              Clear Offline Cache
+            </button>
+          </div>
         </div>
       </section>
 

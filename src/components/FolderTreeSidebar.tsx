@@ -4,6 +4,15 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import type { NoteProgressRecord, RepositoryRecord, TreeNode } from "@/lib/types";
+import {
+  computeFolderOfflineState,
+  type OfflineNoteSummary,
+} from "@/lib/offline/folder-state";
+import {
+  downloadFolderBundle,
+  getOfflineNotesMapForRepo,
+  removeFolderOfflineCache,
+} from "@/lib/offline/offline-store";
 
 interface BookmarkItem {
   repositoryId: string;
@@ -65,6 +74,10 @@ function TreeBranch({
   forceExpand,
   bookmarkedSet,
   progressMap,
+  offlineNotesMap,
+  downloadingPath,
+  onDownloadFolder,
+  onRemoveFolderOffline,
   onToggleBookmark,
   onSelectFile,
   onNavigate,
@@ -77,6 +90,10 @@ function TreeBranch({
   forceExpand: boolean;
   bookmarkedSet: Set<string>;
   progressMap: Record<string, NoteProgressRecord>;
+  offlineNotesMap: Record<string, OfflineNoteSummary>;
+  downloadingPath: string | null;
+  onDownloadFolder: (folderPath: string) => void;
+  onRemoveFolderOffline: (folderPath: string) => void;
   onToggleBookmark: (path: string, title: string) => void;
   onSelectFile?: (path: string) => void;
   onNavigate?: () => void;
@@ -188,6 +205,15 @@ function TreeBranch({
             </span>
           )}
 
+          {offlineNotesMap[node.path] && (
+            <span
+              title="Available offline"
+              className="material-symbols-outlined text-[13px] text-emerald-600/80 shrink-0"
+            >
+              offline_pin
+            </span>
+          )}
+
           {isPending ? (
             <span
               aria-label="Loading note"
@@ -211,39 +237,100 @@ function TreeBranch({
     () => countFolderProgress(node, progressMap),
     [node, progressMap]
   );
+  const offlineStats = useMemo(
+    () => computeFolderOfflineState(node, offlineNotesMap),
+    [node, offlineNotesMap]
+  );
   const folderTotal = node.fileCount ?? folderStats.total;
   const folderCompleted = folderStats.completed;
+  const isDownloadingThis =
+    downloadingPath !== null &&
+    (downloadingPath === node.path || node.path.startsWith(`${downloadingPath}/`));
 
   return (
     <div className="space-y-0.5">
-      <button
-        type="button"
-        aria-expanded={isOpen}
-        onClick={() => setExpanded((v) => !v)}
-        className="w-full flex items-center gap-1.5 px-2 py-2 md:py-1.5 min-h-[44px] md:min-h-0 rounded-lg hover:bg-surface-container cursor-pointer font-ui-label-md text-ui-label-md text-on-surface font-semibold text-left group transition-colors"
-      >
-        <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0">
-          {isOpen ? "expand_more" : "chevron_right"}
-        </span>
-        <span
-          className={`material-symbols-outlined text-[18px] shrink-0 ${
-            isOpen ? "text-primary" : "text-secondary"
-          }`}
-          style={{ fontVariationSettings: "'FILL' 1" }}
+      <div className="w-full flex items-center gap-1 px-1.5 py-1 md:py-1 min-h-[44px] md:min-h-0 rounded-lg hover:bg-surface-container group transition-colors">
+        <button
+          type="button"
+          aria-expanded={isOpen}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex-1 min-w-0 flex items-center gap-1.5 px-1 py-0.5 cursor-pointer font-ui-label-md text-ui-label-md text-on-surface font-semibold text-left"
         >
-          {isOpen ? "folder_open" : "folder"}
-        </span>
-        <span className="truncate">{node.name}</span>
-        <span
-          className={`ml-auto font-code-block text-code-block font-normal shrink-0 ${
-            folderTotal > 0 && folderCompleted === folderTotal
-              ? "text-emerald-600 font-semibold"
-              : "text-on-surface-variant"
-          }`}
-        >
-          {folderCompleted > 0 ? `${folderCompleted}/${folderTotal}` : folderTotal}
-        </span>
-      </button>
+          <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0">
+            {isOpen ? "expand_more" : "chevron_right"}
+          </span>
+          <span
+            className={`material-symbols-outlined text-[18px] shrink-0 ${
+              isOpen ? "text-primary" : "text-secondary"
+            }`}
+            style={{ fontVariationSettings: "'FILL' 1" }}
+          >
+            {isOpen ? "folder_open" : "folder"}
+          </span>
+          <span className="truncate">{node.name}</span>
+          <span
+            className={`ml-auto font-code-block text-code-block font-normal shrink-0 ${
+              folderTotal > 0 && folderCompleted === folderTotal
+                ? "text-emerald-600 font-semibold"
+                : "text-on-surface-variant"
+            }`}
+          >
+            {folderCompleted > 0 ? `${folderCompleted}/${folderTotal}` : folderTotal}
+          </span>
+        </button>
+
+        {offlineStats.totalFiles > 0 && (
+          <button
+            type="button"
+            disabled={downloadingPath !== null}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (offlineStats.state === "downloaded") {
+                onRemoveFolderOffline(node.path);
+              } else {
+                onDownloadFolder(node.path);
+              }
+            }}
+            title={
+              isDownloadingThis
+                ? "Downloading folder..."
+                : offlineStats.state === "downloaded"
+                  ? "Downloaded for offline use (click to remove offline copy)"
+                  : offlineStats.state === "partial"
+                    ? `Partially downloaded (${offlineStats.downloadedCount}/${offlineStats.totalFiles}) — ${offlineStats.outdatedOrMissingCount} new/updated notes available. Click to download`
+                    : `Download folder (${offlineStats.totalFiles} notes & attached quizzes) for offline use`
+            }
+            aria-label={
+              offlineStats.state === "downloaded"
+                ? `Remove offline copy of ${node.name}`
+                : `Download ${node.name} for offline access`
+            }
+            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-all ${
+              isDownloadingThis
+                ? "text-primary"
+                : offlineStats.state === "downloaded"
+                  ? "text-emerald-600 hover:bg-emerald-500/15"
+                  : offlineStats.state === "partial"
+                    ? "text-amber-600 hover:bg-amber-500/15"
+                    : "md:opacity-0 md:group-hover:opacity-100 focus:opacity-100 text-on-surface-variant hover:text-primary hover:bg-surface-container-lowest"
+            }`}
+          >
+            <span
+              className={`material-symbols-outlined text-[16px] ${
+                isDownloadingThis ? "animate-spin" : ""
+              }`}
+            >
+              {isDownloadingThis
+                ? "progress_activity"
+                : offlineStats.state === "downloaded"
+                  ? "offline_pin"
+                  : offlineStats.state === "partial"
+                    ? "cloud_sync"
+                    : "cloud_download"}
+            </span>
+          </button>
+        )}
+      </div>
 
       {isOpen && node.children && node.children.length > 0 && (
         <div className="pl-3.5 space-y-0.5 border-l border-outline-variant/30 ml-2.5">
@@ -257,6 +344,10 @@ function TreeBranch({
               forceExpand={forceExpand}
               bookmarkedSet={bookmarkedSet}
               progressMap={progressMap}
+              offlineNotesMap={offlineNotesMap}
+              downloadingPath={downloadingPath}
+              onDownloadFolder={onDownloadFolder}
+              onRemoveFolderOffline={onRemoveFolderOffline}
               onToggleBookmark={onToggleBookmark}
               onSelectFile={onSelectFile}
               onNavigate={onNavigate}
@@ -292,7 +383,55 @@ export function FolderTreeSidebar({
   const [localBookmarks, setLocalBookmarks] = useState<BookmarkItem[]>(bookmarks);
   const [pendingPath, setPendingPath] = useState<string | null>(null);
   const [progressMap, setProgressMap] = useState<Record<string, NoteProgressRecord>>({});
+  const [offlineNotesMap, setOfflineNotesMap] = useState<Record<string, OfflineNoteSummary>>({});
+  const [downloadingPath, setDownloadingPath] = useState<string | null>(null);
+  const [offlineNotice, setOfflineNotice] = useState<string | null>(null);
   const treeContainerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!activeRepo?.slug) return;
+    let cancelled = false;
+    const refreshOfflineMap = () => {
+      void getOfflineNotesMapForRepo(activeRepo.slug)
+        .then((map) => {
+          if (!cancelled) setOfflineNotesMap(map);
+        })
+        .catch(() => {});
+    };
+    refreshOfflineMap();
+    window.addEventListener("folio:offline-updated", refreshOfflineMap);
+    return () => {
+      cancelled = true;
+      window.removeEventListener("folio:offline-updated", refreshOfflineMap);
+    };
+  }, [activeRepo?.slug]);
+
+  const handleDownloadFolder = async (folderPath: string) => {
+    if (!activeRepo?.slug || downloadingPath) return;
+    setDownloadingPath(folderPath);
+    setOfflineNotice(null);
+    try {
+      const res = await downloadFolderBundle(activeRepo.slug, folderPath);
+      setOfflineNotice(
+        `Downloaded ${res.notesCount} notes & ${res.questionsCount} quiz questions`
+      );
+      window.setTimeout(() => setOfflineNotice(null), 4000);
+    } catch (err) {
+      setOfflineNotice(
+        err instanceof Error ? err.message : "Offline download failed"
+      );
+      window.setTimeout(() => setOfflineNotice(null), 4000);
+    } finally {
+      setDownloadingPath(null);
+    }
+  };
+
+  const handleRemoveFolderOffline = async (folderPath: string) => {
+    if (!activeRepo?.slug) return;
+    await removeFolderOfflineCache(activeRepo.slug, folderPath);
+    setOfflineNotice("Removed folder offline cache");
+    window.setTimeout(() => setOfflineNotice(null), 3000);
+  };
 
   useEffect(() => {
     setLocalBookmarks(bookmarks);
@@ -522,6 +661,12 @@ export function FolderTreeSidebar({
         ref={treeContainerRef}
         className="flex-1 min-h-0 overflow-y-auto px-space-sm space-y-1 gf-scroll select-text"
       >
+        {offlineNotice && (
+          <div className="mb-2 px-2.5 py-1.5 rounded-lg bg-primary-fixed/70 text-on-primary-fixed text-[11px] font-medium flex items-center gap-1.5">
+            <span className="material-symbols-outlined text-[14px]">offline_pin</span>
+            <span className="truncate">{offlineNotice}</span>
+          </div>
+        )}
         {activeRepo && filteredTree.length > 0 ? (
           filteredTree.map((node) => (
             <TreeBranch
@@ -533,6 +678,10 @@ export function FolderTreeSidebar({
               forceExpand={Boolean(filterText.trim())}
               bookmarkedSet={bookmarkedSet}
               progressMap={progressMap}
+              offlineNotesMap={offlineNotesMap}
+              downloadingPath={downloadingPath}
+              onDownloadFolder={(fp) => void handleDownloadFolder(fp)}
+              onRemoveFolderOffline={(fp) => void handleRemoveFolderOffline(fp)}
               onToggleBookmark={(p, t) => void handleToggleBookmark(p, t)}
               onSelectFile={(p) => setPendingPath(p)}
               onNavigate={onNavigate}

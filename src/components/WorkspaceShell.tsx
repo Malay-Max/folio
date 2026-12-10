@@ -6,6 +6,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { DesktopHeader } from "./DesktopHeader";
 import { MobileBottomNav } from "./MobileNav";
 import { FolderTreeSidebar } from "./FolderTreeSidebar";
+import { OfflineSyncProvider } from "./offline/OfflineSyncProvider";
 import type { RepositoryRecord, TreeNode, UserRecord } from "@/lib/types";
 
 interface BookmarkSummary {
@@ -170,6 +171,7 @@ export function WorkspaceShell({
       </div>
 
       {!hideBottomNav && <MobileBottomNav />}
+      <OfflineSyncProvider />
 
       {updatedSha && updatedSha !== dismissedSha && (
         <div
