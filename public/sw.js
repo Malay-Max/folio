@@ -1,6 +1,6 @@
-const CACHE_NAME = "folio-offline-v3";
-const CORE_PRECACHE = ["/offline", "/manifest.json", "/icon.svg"];
-const SHELL_PRECACHE = ["/", "/practice", "/error-notebook", "/settings"];
+const CACHE_NAME = "folio-offline-v4";
+const CORE_PRECACHE = ["/", "/manifest.json", "/icon.svg"];
+const SHELL_PRECACHE = ["/practice", "/error-notebook", "/settings"];
 
 async function cacheStaticAsset(cache, assetUrl) {
   try {
@@ -167,8 +167,8 @@ self.addEventListener("fetch", (event) => {
         .catch(async () => {
           const cached = await caches.match(req);
           if (cached) return cached;
-          const offlineFallback = await caches.match("/offline");
-          if (offlineFallback) return offlineFallback;
+          const homeFallback = await caches.match("/");
+          if (homeFallback) return homeFallback;
           return new Response("Offline", {
             status: 503,
             headers: { "Content-Type": "text/plain" },

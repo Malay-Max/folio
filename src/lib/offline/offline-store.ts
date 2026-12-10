@@ -108,7 +108,7 @@ async function warmServiceWorkerCache(urls: string[]): Promise<void> {
   if (typeof window === "undefined" || urls.length === 0) return;
   try {
     if ("caches" in window) {
-      const cache = await caches.open("folio-offline-v3");
+      const cache = await caches.open("folio-offline-v4");
       await Promise.all(
         urls.map(async (u) => {
           try {
@@ -233,7 +233,6 @@ export async function downloadFolderBundle(
     "/practice",
     "/error-notebook",
     "/settings",
-    "/offline",
   ];
   void warmServiceWorkerCache(Array.from(new Set(cacheTargets)));
   void prewarmMermaidForNotes(bundle.notes || []);

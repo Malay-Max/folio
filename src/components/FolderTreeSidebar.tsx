@@ -111,27 +111,44 @@ function TreeBranch({
   if (node.nodeType === "FILE") {
     const isActive = activePath === node.path;
     const isPending = pendingPath === node.path && !isActive;
-    const isBookmarked = bookmarkedSet.has(`${repoSlug}:${node.path}`);
     const prog = progressMap[node.path];
     const masteryPct = prog?.quizScorePct ?? null;
-    const isCompleted = Boolean(prog?.completed);
     const encoded = node.path
       .split("/")
       .map((s) => encodeURIComponent(s))
       .join("/");
     const isCachedOffline = Boolean(offlineNotesMap[node.path]);
     const isDisabledOffline = !isOnline && !isCachedOffline;
-    const href =
-      !isOnline && isCachedOffline
-        ? `/offline?repo=${encodeURIComponent(repoSlug)}&path=${encodeURIComponent(node.path)}`
-        : `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
+    const href = `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
+
+    const fileContent = (
+      <>
+        <span
+          className={`material-symbols-outlined text-[16px] shrink-0 ${
+            isActive ? "text-primary" : "text-on-surface-variant"
+          }`}
+          style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
+        >
+          {node.extension === ".md" || node.extension === ".mdx"
+            ? isActive
+              ? "article"
+              : "description"
+            : node.extension === ".pdf"
+              ? "picture_as_pdf"
+              : "image"}
+        </span>
+        <span className="truncate font-ui-body text-ui-body">
+          {node.name}
+        </span>
+      </>
+    );
 
     return (
       <div
         data-active-tree-item={isActive ? "true" : undefined}
         className={`group/file flex items-center justify-between gap-1 px-2 py-1.5 min-h-[44px] md:min-h-0 rounded-lg transition-all ${
           isDisabledOffline
-            ? "opacity-40 cursor-not-allowed text-on-surface-variant"
+            ? "opacity-40 cursor-not-allowed pointer-events-none select-none text-on-surface-variant"
             : isActive
               ? "bg-surface-container-lowest text-primary shadow-sm font-semibold"
               : isPending
@@ -145,17 +162,19 @@ function TreeBranch({
             title="Not downloaded for offline access"
             className="flex items-center gap-2 min-w-0 flex-1 py-0.5 select-none pointer-events-none"
           >
-            <span className="material-symbols-outlined text-[16px] shrink-0 text-on-surface-variant">
-              {node.extension === ".md" || node.extension === ".mdx"
-                ? "description"
-                : node.extension === ".pdf"
-                  ? "picture_as_pdf"
-                  : "image"}
-            </span>
-            <span className="truncate font-ui-body text-ui-body">
-              {node.name}
-            </span>
+            {fileContent}
           </span>
+        ) : !isOnline ? (
+          <a
+            href={href}
+            onClick={() => {
+              onSelectFile?.(node.path);
+              onNavigate?.();
+            }}
+            className="flex items-center gap-2 min-w-0 flex-1 py-0.5 active:scale-[0.99] transition-transform"
+          >
+            {fileContent}
+          </a>
         ) : (
           <Link
             href={href}
@@ -165,107 +184,35 @@ function TreeBranch({
             }}
             className="flex items-center gap-2 min-w-0 flex-1 py-0.5 active:scale-[0.99] transition-transform"
           >
-            <span
-              className={`material-symbols-outlined text-[16px] shrink-0 ${
-                isActive ? "text-primary" : "text-on-surface-variant"
-              }`}
-              style={isActive ? { fontVariationSettings: "'FILL' 1" } : undefined}
-            >
-              {node.extension === ".md" || node.extension === ".mdx"
-                ? isActive
-                  ? "article"
-                  : "description"
-                : node.extension === ".pdf"
-                  ? "picture_as_pdf"
-                  : "image"}
-            </span>
-            <span className="truncate font-ui-body text-ui-body">
-              {node.name}
-            </span>
+            {fileContent}
           </Link>
         )}
 
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            disabled={!isOnline}
-            aria-label={isBookmarked ? "Remove bookmark" : "Bookmark note"}
-            title={
-              !isOnline
-                ? "Bookmarks require internet connection"
-                : isBookmarked
-                  ? "Remove bookmark"
-                  : "Bookmark note"
-            }
-            onClick={(e) => {
-              e.preventDefault();
-              e.stopPropagation();
-              if (!isOnline) return;
-              onToggleBookmark(node.path, node.name);
-            }}
-            className={`w-7 h-7 rounded flex items-center justify-center transition-opacity disabled:opacity-30 disabled:pointer-events-none ${
-              isBookmarked
-                ? "opacity-100 text-primary hover:bg-primary-fixed/60"
-                : "opacity-0 group-hover/file:opacity-100 focus:opacity-100 text-on-surface-variant hover:text-primary hover:bg-surface-container-lowest"
-            }`}
-          >
-            <span
-              className="material-symbols-outlined text-[16px]"
-              style={isBookmarked ? { fontVariationSettings: "'FILL' 1" } : undefined}
-            >
-              bookmark
-            </span>
-          </button>
-
-          {masteryPct !== null && (
-            <span
-              title={`Quiz mastery: ${masteryPct}%`}
-              className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
-                masteryPct >= 80
-                  ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                  : masteryPct >= 50
-                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                    : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
-              }`}
-            >
-              {masteryPct}%
-            </span>
-          )}
-
-          {isCompleted && (
-            <span
-              title="Completed"
-              className="material-symbols-outlined text-[15px] text-emerald-600 shrink-0"
-              style={{ fontVariationSettings: "'FILL' 1" }}
-            >
-              check_circle
-            </span>
-          )}
-
-          {offlineNotesMap[node.path] && (
-            <span
-              title="Available offline"
-              className="material-symbols-outlined text-[13px] text-emerald-600/80 shrink-0"
-            >
-              offline_pin
-            </span>
-          )}
-
-          {isPending ? (
-            <span
-              aria-label="Loading note"
-              className="h-3.5 w-3.5 rounded-full border-2 border-primary/30 border-t-primary animate-spin shrink-0"
-            />
-          ) : isActive ? (
-            <span className="h-2 w-2 rounded-full bg-primary shrink-0" />
-          ) : (
-            node.readingMinutes && (
-              <span className="font-ui-label-sm text-ui-label-sm text-outline shrink-0">
-                {node.readingMinutes}m
+        {(masteryPct !== null || isPending) && (
+          <div className="flex items-center gap-1 shrink-0">
+            {masteryPct !== null && (
+              <span
+                title={`Quiz mastery: ${masteryPct}%`}
+                className={`px-1.5 py-0.5 rounded text-[10px] font-mono font-semibold shrink-0 ${
+                  masteryPct >= 80
+                    ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                    : masteryPct >= 50
+                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
+                      : "bg-rose-500/15 text-rose-700 dark:text-rose-300"
+                }`}
+              >
+                {masteryPct}%
               </span>
-            )
-          )}
-        </div>
+            )}
+
+            {isPending && (
+              <span
+                aria-label="Loading note"
+                className="h-3.5 w-3.5 rounded-full border-2 border-primary/30 border-t-primary animate-spin shrink-0"
+              />
+            )}
+          </div>
+        )}
       </div>
     );
   }
@@ -283,15 +230,23 @@ function TreeBranch({
   const isDownloadingThis =
     downloadingPath !== null &&
     (downloadingPath === node.path || node.path.startsWith(`${downloadingPath}/`));
+  const isFolderDisabledOffline = !isOnline && offlineStats.state === "none";
 
   return (
     <div className="space-y-0.5">
-      <div className="w-full flex items-center gap-1 px-1.5 py-1 md:py-1 min-h-[44px] md:min-h-0 rounded-lg hover:bg-surface-container group transition-colors">
+      <div
+        className={`w-full flex items-center gap-1 px-1.5 py-1 md:py-1 min-h-[44px] md:min-h-0 rounded-lg group transition-colors ${
+          isFolderDisabledOffline
+            ? "opacity-40 cursor-not-allowed pointer-events-none select-none"
+            : "hover:bg-surface-container"
+        }`}
+      >
         <button
           type="button"
+          disabled={isFolderDisabledOffline}
           aria-expanded={isOpen}
           onClick={() => setExpanded((v) => !v)}
-          className="flex-1 min-w-0 flex items-center gap-1.5 px-1 py-0.5 cursor-pointer font-ui-label-md text-ui-label-md text-on-surface font-semibold text-left"
+          className="flex-1 min-w-0 flex items-center gap-1.5 px-1 py-0.5 cursor-pointer font-ui-label-md text-ui-label-md text-on-surface font-semibold text-left disabled:cursor-not-allowed"
         >
           <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0">
             {isOpen ? "expand_more" : "chevron_right"}
@@ -305,15 +260,6 @@ function TreeBranch({
             {isOpen ? "folder_open" : "folder"}
           </span>
           <span className="truncate">{node.name}</span>
-          <span
-            className={`ml-auto font-code-block text-code-block font-normal shrink-0 ${
-              folderTotal > 0 && folderCompleted === folderTotal
-                ? "text-emerald-600 font-semibold"
-                : "text-on-surface-variant"
-            }`}
-          >
-            {folderCompleted > 0 ? `${folderCompleted}/${folderTotal}` : folderTotal}
-          </span>
         </button>
 
         {offlineStats.totalFiles > 0 && (
@@ -344,7 +290,7 @@ function TreeBranch({
                 ? `Remove offline copy of ${node.name}`
                 : `Download ${node.name} for offline access`
             }
-            className={`w-7 h-7 rounded-md flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
+            className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 transition-all disabled:opacity-40 disabled:cursor-not-allowed ${
               isDownloadingThis
                 ? "text-primary"
                 : offlineStats.state === "downloaded"
@@ -369,6 +315,16 @@ function TreeBranch({
             </span>
           </button>
         )}
+
+        <span
+          className={`font-code-block text-code-block font-normal shrink-0 pr-1 ${
+            folderTotal > 0 && folderCompleted === folderTotal
+              ? "text-emerald-600 font-semibold"
+              : "text-on-surface-variant"
+          }`}
+        >
+          {folderCompleted > 0 ? `${folderCompleted}/${folderTotal}` : folderTotal}
+        </span>
       </div>
 
       {isOpen && node.children && node.children.length > 0 && (
@@ -764,10 +720,7 @@ export function FolderTreeSidebar({
                 const bmCached =
                   bm.repoSlug === activeRepo?.slug && Boolean(offlineNotesMap[bm.path]);
                 const bmDisabled = !isOnline && !bmCached;
-                const bmHref =
-                  !isOnline && bmCached
-                    ? `/offline?repo=${encodeURIComponent(bm.repoSlug)}&path=${encodeURIComponent(bm.path)}`
-                    : `/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`;
+                const bmHref = `/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`;
 
                 if (bmDisabled) {
                   return (
@@ -775,7 +728,7 @@ export function FolderTreeSidebar({
                       key={`${bm.repositoryId}-${bm.path}`}
                       aria-disabled="true"
                       title="Not downloaded for offline access"
-                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant opacity-40 cursor-not-allowed select-none"
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant opacity-40 cursor-not-allowed pointer-events-none select-none"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
@@ -789,6 +742,29 @@ export function FolderTreeSidebar({
                         </span>
                       </div>
                     </span>
+                  );
+                }
+
+                if (!isOnline) {
+                  return (
+                    <a
+                      key={`${bm.repositoryId}-${bm.path}`}
+                      href={bmHref}
+                      onClick={onNavigate}
+                      className="flex items-center justify-between gap-2 px-2 py-1.5 rounded-lg hover:bg-surface-container text-on-surface-variant hover:text-on-surface transition-colors"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="material-symbols-outlined text-sm text-primary shrink-0"
+                          style={{ fontVariationSettings: "'FILL' 1" }}
+                        >
+                          bookmark
+                        </span>
+                        <span className="font-ui-body text-ui-body truncate">
+                          {bm.title}
+                        </span>
+                      </div>
+                    </a>
                   );
                 }
 
