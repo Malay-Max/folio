@@ -389,5 +389,15 @@ describe("Kindle Snapshot Sync, Empty-Wipe Guard, Backup Rotation & Dashboard", 
     ]);
     expect(dash.recentSessions[0].activityType).toBe("pyq");
     expect(dash.recentSessions[1].notes).toBe("Revised networking protocols");
+    expect(dash.dailyHistory).toEqual([
+      { date: today, totalSeconds: 5400, sessionsCount: 2 },
+    ]);
+    expect(dash.hourlyToday[10]).toBe(1800);
+    expect(dash.hourlyToday[11]).toBe(3600);
+    expect(dash.hourlyAllTime[11]).toBe(3600);
+    expect(dash.activityBreakdown).toEqual([
+      { type: "pyq", seconds: 3600, count: 1 },
+      { type: "notes", seconds: 1800, count: 1 },
+    ]);
   });
 });

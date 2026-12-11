@@ -48,59 +48,11 @@ interface AuditLogItem {
   created_at: string;
 }
 
-interface SimResult {
-  simulatedUser: {
-    id: string;
-    name: string;
-    email: string;
-    systemRole: string;
-    groupNames: string[];
-  };
-  accessibleCount: number;
-  totalCount: number;
-  prunedTree: TreeNode[];
-  evaluation: {
-    allowed: boolean;
-    canExport: boolean;
-    reason: string;
-  } | null;
-}
-
-function SimTreePreview({ nodes }: { nodes: TreeNode[] }) {
-  if (nodes.length === 0) {
-    return (
-      <div className="text-xs text-on-surface-variant py-3 text-center">
-        No folders or notes visible to this user.
-      </div>
-    );
-  }
-  return (
-    <ul className="space-y-1 text-xs font-code-inline">
-      {nodes.map((n) => (
-        <li key={n.path} className="pl-2">
-          <div className="flex items-center gap-1.5 py-0.5 text-on-surface">
-            <span className="material-symbols-outlined text-[15px] text-primary">
-              {n.nodeType === "DIR" ? "folder_open" : "description"}
-            </span>
-            <span>{n.name}</span>
-          </div>
-          {n.children && n.children.length > 0 && (
-            <div className="pl-3 border-l border-outline-variant/40">
-              <SimTreePreview nodes={n.children} />
-            </div>
-          )}
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export function SettingsClient({
   user,
   initialRepos,
   initialRules,
   initialUsers,
-  initialGroups,
   initialSyncJobs,
   initialAuditLogs,
 }: {
@@ -157,7 +109,6 @@ export function SettingsClient({
   const [repos, setRepos] = useState(initialRepos);
   const [rules, setRules] = useState(initialRules);
   const [users, setUsers] = useState(initialUsers);
-  const [groups, setGroups] = useState(initialGroups);
   const [syncJobs] = useState(initialSyncJobs);
   const [auditLogs] = useState(initialAuditLogs);
 
@@ -175,41 +126,30 @@ export function SettingsClient({
   const [repoCreds, setRepoCreds] = useState("");
   const [repoWebhookSecret, setRepoWebhookSecret] = useState("");
 
-  // Add ACL Rule Form State
+  // Simplified Per-User Folder Permissions State
   const [aclRepoId, setAclRepoId] = useState(initialRepos[0]?.id || "");
-  const [aclPrincipalType, setAclPrincipalType] = useState<
-    "USER" | "GROUP" | "AUTHENTICATED" | "PUBLIC"
-  >("GROUP");
-  const [aclPrincipalId, setAclPrincipalId] = useState(initialGroups[0]?.id || "");
-  const [aclScopeType, setAclScopeType] = useState<"REPO" | "FOLDER" | "FILE">(
-    "FOLDER"
-  );
-  const [aclPattern, setAclPattern] = useState("01-Mathematics/**");
-  const [aclEffect, setAclEffect] = useState<"ALLOW" | "DENY">("ALLOW");
-  const [aclRecursive, setAclRecursive] = useState(true);
+  const [repoFolders, setRepoFolders] = useState<string[]>([]);
+  const [folderQueryByUser, setFolderQueryByUser] = useState<Record<string, string>>({});
+  const [aclSavingUserId, setAclSavingUserId] = useState<string | null>(null);
 
-  // Simulator State
-  const [simUserId, setSimUserId] = useState(
-    initialUsers.find((u) => u.systemRole === "MEMBER")?.id || "ANONYMOUS"
-  );
-  const [simRepoId, setSimRepoId] = useState(initialRepos[0]?.id || "");
-  const [simPath, setSimPath] = useState(
-    "01-Mathematics/01-Linear-Algebra/03-singular-value-decomposition.md"
-  );
-  const [simResult, setSimResult] = useState<SimResult | null>(null);
-  const [simLoading, setSimLoading] = useState(false);
-
-  // User & Group Creation State
+  // User Invite State
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"MEMBER" | "REPO_ADMIN">("MEMBER");
   const [inviteUrlOut, setInviteUrlOut] = useState<string | null>(null);
-  const [newGroupName, setNewGroupName] = useState("");
-  const [memberAssignUserId, setMemberAssignUserId] = useState(
-    initialUsers.find((u) => u.systemRole === "MEMBER")?.id || ""
-  );
-  const [memberAssignGroupId, setMemberAssignGroupId] = useState(
-    initialGroups[0]?.id || ""
-  );
+
+  React.useEffect(() => {
+    if (!isAdmin || !aclRepoId) return;
+    let cancelled = false;
+    fetch(`/api/admin/acls/folders?repoId=${encodeURIComponent(aclRepoId)}`)
+      .then((r) => r.json())
+      .then((d: { folders?: string[] }) => {
+        if (!cancelled) setRepoFolders(d.folders || []);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [isAdmin, aclRepoId]);
 
   const handleSyncRepo = async (repoId: string) => {
     setSyncingId(repoId);
@@ -276,61 +216,35 @@ export function SettingsClient({
     router.refresh();
   };
 
-  const handleAddAcl = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const res = await fetch("/api/admin/acls", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        repositoryId: aclRepoId,
-        principalType: aclPrincipalType,
-        principalId:
-          aclPrincipalType === "USER" || aclPrincipalType === "GROUP"
-            ? aclPrincipalId
-            : null,
-        scopeType: aclScopeType,
-        pathPattern: aclScopeType === "REPO" ? "*" : aclPattern,
-        recursive: aclRecursive,
-        effect: aclEffect,
-        permission: "READ",
-      }),
-    });
-    if (res.ok) {
-      const listRes = await fetch(`/api/admin/acls?repoId=${encodeURIComponent(aclRepoId)}`);
-      if (listRes.ok) {
-        const d = await listRes.json();
-        setRules(d.rules || []);
-      }
-      setStatusBanner("ACL rule created.");
-      router.refresh();
-    }
-  };
-
-  const handleDeleteAcl = async (ruleId: string) => {
-    const res = await fetch(`/api/admin/acls?id=${encodeURIComponent(ruleId)}`, {
-      method: "DELETE",
-    });
-    if (res.ok) {
-      setRules((prev) => prev.filter((r) => r.id !== ruleId));
-      router.refresh();
-    }
-  };
-
-  const runSimulator = async () => {
-    if (!simRepoId) return;
-    setSimLoading(true);
+  const saveUserFolders = async (
+    userId: string,
+    opts: { fullRepoAccess?: boolean; folderPaths: string[] }
+  ) => {
+    if (!aclRepoId) return;
+    setAclSavingUserId(userId);
     try {
-      const qs = new URLSearchParams({
-        userId: simUserId,
-        repoId: simRepoId,
-        path: simPath,
+      const res = await fetch("/api/admin/acls", {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          repositoryId: aclRepoId,
+          userId,
+          fullRepoAccess: Boolean(opts.fullRepoAccess),
+          folderPaths: opts.folderPaths,
+        }),
       });
-      const res = await fetch(`/api/admin/acls/simulate?${qs.toString()}`);
       if (res.ok) {
-        setSimResult(await res.json());
+        const data = (await res.json()) as { rules?: AccessRuleRecord[] };
+        if (data.rules) {
+          setRules((prev) => [
+            ...prev.filter((r) => r.repositoryId !== aclRepoId),
+            ...data.rules!,
+          ]);
+        }
+        router.refresh();
       }
     } finally {
-      setSimLoading(false);
+      setAclSavingUserId(null);
     }
   };
 
@@ -408,45 +322,6 @@ export function SettingsClient({
           : `Kindle Sync ${nextEnabled ? "enabled" : "disabled"} for ${u.name}.`
       );
       router.refresh();
-    }
-  };
-
-  const handleCreateGroup = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!newGroupName.trim()) return;
-    const res = await fetch("/api/admin/groups", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ name: newGroupName.trim() }),
-    });
-    if (res.ok) {
-      setNewGroupName("");
-      const gRes = await fetch("/api/admin/groups");
-      if (gRes.ok) {
-        const gData = await gRes.json();
-        setGroups(gData.groups || []);
-      }
-    }
-  };
-
-  const handleGroupMember = async (action: "ADD" | "REMOVE") => {
-    if (!memberAssignGroupId || !memberAssignUserId) return;
-    const res = await fetch("/api/admin/groups/members", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        groupId: memberAssignGroupId,
-        userId: memberAssignUserId,
-        action,
-      }),
-    });
-    if (res.ok) {
-      const uRes = await fetch("/api/admin/users");
-      if (uRes.ok) {
-        const uData = await uRes.json();
-        setUsers(uData.users || []);
-      }
-      setStatusBanner(`Updated group membership (${action}).`);
     }
   };
 
@@ -1014,7 +889,7 @@ export function SettingsClient({
             </div>
           </section>
 
-          {/* Granular Path-Based ACL & Effective Permission Simulator */}
+          {/* Simplified User -> Folder Permissions */}
           <section
             id="sec-acl"
             className="bg-surface-container-lowest rounded-xl p-space-md md:p-space-lg shadow-sm border border-outline-variant/40 flex flex-col gap-space-md"
@@ -1022,237 +897,204 @@ export function SettingsClient({
             <div className="flex items-center justify-between flex-wrap gap-space-sm">
               <div>
                 <h2 className="font-headline-sm text-headline-sm text-on-surface">
-                  Granular Path-Based ACL &amp; RBAC Scope
+                  User Folder Permissions
                 </h2>
-                <p className="font-ui-body text-on-surface-variant">
-                  Longest-path specificity with explicit-DENY tiebreak. Unauthorized folders are pruned silently.
+                <p className="font-ui-body text-on-surface-variant text-xs">
+                  Assign permitted folders per user (recursive). Admins always have full vault access.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => void runSimulator()}
-                className="px-3 py-1.5 rounded-lg bg-tertiary-fixed text-on-tertiary-fixed font-ui-label-md flex items-center gap-1.5 hover:opacity-90"
-              >
-                <span className="material-symbols-outlined text-[16px]">
-                  visibility
-                </span>
-                <span>{simLoading ? "Simulating..." : "Run Simulator"}</span>
-              </button>
+              {repos.length > 0 && (
+                <div className="w-48">
+                  <AppSelect
+                    compact
+                    ariaLabel="Select vault"
+                    value={aclRepoId}
+                    onChange={setAclRepoId}
+                    options={repos.map((r) => ({ value: r.id, label: r.name }))}
+                  />
+                </div>
+              )}
             </div>
 
-            {/* Effective Permission Simulator Panel */}
-            <div className="bg-surface-container-low rounded-xl p-space-md space-y-3 border border-outline-variant/40">
-              <div className="flex items-center gap-2 font-ui-label-md font-semibold text-tertiary">
-                <span className="material-symbols-outlined text-[18px]">
-                  person_search
-                </span>
-                <span>View As User — Effective Permission Simulator</span>
-              </div>
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-2">
-                <AppSelect
-                  ariaLabel="Simulated user"
-                  value={simUserId}
-                  onChange={setSimUserId}
-                  options={[
-                    ...users.map((u) => ({
-                      value: u.id,
-                      label: `${u.name} (${u.systemRole})`,
-                    })),
-                    { value: "ANONYMOUS", label: "Public / Unauthenticated" },
-                  ]}
-                />
-                <AppSelect
-                  ariaLabel="Simulated repository"
-                  value={simRepoId}
-                  onChange={setSimRepoId}
-                  options={repos.map((r) => ({ value: r.id, label: r.name }))}
-                />
-                <input
-                  value={simPath}
-                  onChange={(e) => setSimPath(e.target.value)}
-                  placeholder="Test path e.g. 04-Personal-Archive/01-my-mistake-log.md"
-                  className="px-3 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/50 text-sm font-mono min-w-0"
-                />
-              </div>
+            <div className="space-y-3">
+              {users.map((u) => {
+                const isPrivileged =
+                  u.systemRole === "SUPER_ADMIN" || u.systemRole === "REPO_ADMIN";
+                const userRules = rules.filter(
+                  (r) =>
+                    r.repositoryId === aclRepoId &&
+                    r.principalType === "USER" &&
+                    r.principalId === u.id &&
+                    r.effect === "ALLOW"
+                );
+                const hasFullRepo = userRules.some(
+                  (r) => r.scopeType === "REPO" || r.pathPattern === "*"
+                );
+                const permittedFolders = userRules
+                  .filter((r) => r.scopeType === "FOLDER")
+                  .map((r) => r.pathPattern.replace(/\/\*+$/, ""));
 
-              {simResult && (
-                <div className="bg-surface-container-lowest rounded-lg p-3 space-y-2 border border-outline-variant/40">
-                  <div className="flex items-center justify-between flex-wrap gap-2">
-                    <span className="font-ui-label-md text-on-surface">
-                      Simulated Tree for <strong>{simResult.simulatedUser.name}</strong>:{" "}
-                      {simResult.accessibleCount} / {simResult.totalCount} files visible
-                    </span>
-                    {simResult.evaluation && (
-                      <span
-                        className={`px-2 py-0.5 rounded font-ui-label-sm ${
-                          simResult.evaluation.allowed
-                            ? "bg-secondary-fixed text-on-secondary-fixed"
-                            : "bg-error-container text-on-error-container"
-                        }`}
-                      >
-                        {simResult.evaluation.allowed ? "ALLOW" : "DENY"} —{" "}
-                        {simResult.evaluation.reason}
-                      </span>
+                const query = (folderQueryByUser[u.id] || "").trim().toLowerCase();
+                const matchingFolders = repoFolders
+                  .filter(
+                    (f) =>
+                      !permittedFolders.includes(f) &&
+                      (!query || f.toLowerCase().includes(query))
+                  )
+                  .slice(0, 8);
+
+                return (
+                  <div
+                    key={u.id}
+                    className="p-3 rounded-xl bg-surface-container-low/60 border border-outline-variant/35 space-y-2.5"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <div className="text-sm font-semibold text-on-surface truncate">
+                          {u.name}
+                        </div>
+                        <div className="text-xs text-on-surface-variant truncate">
+                          {u.email}
+                        </div>
+                      </div>
+
+                      {isPrivileged ? (
+                        <span className="px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-semibold">
+                          Full Access ({u.systemRole})
+                        </span>
+                      ) : (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <button
+                            type="button"
+                            disabled={aclSavingUserId === u.id}
+                            onClick={() =>
+                              void saveUserFolders(u.id, {
+                                fullRepoAccess: !hasFullRepo,
+                                folderPaths: permittedFolders,
+                              })
+                            }
+                            className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-colors ${
+                              hasFullRepo
+                                ? "bg-emerald-600 text-white"
+                                : "bg-surface-container-lowest border border-outline-variant/50 text-on-surface hover:bg-surface-container"
+                            }`}
+                          >
+                            {hasFullRepo ? "Full Vault: ON" : "Grant Full Vault"}
+                          </button>
+
+                          {!hasFullRepo && (
+                            <div className="relative flex items-center gap-1.5">
+                              <input
+                                type="text"
+                                value={folderQueryByUser[u.id] || ""}
+                                onChange={(e) =>
+                                  setFolderQueryByUser((prev) => ({
+                                    ...prev,
+                                    [u.id]: e.target.value,
+                                  }))
+                                }
+                                placeholder="Search folder to add..."
+                                className="w-44 sm:w-56 px-2.5 py-1 rounded-lg bg-surface-container-lowest border border-outline-variant/50 text-xs"
+                              />
+                              {matchingFolders.length > 0 && query.length > 0 && (
+                                <div className="absolute left-0 top-9 z-30 w-64 max-h-48 overflow-y-auto rounded-xl bg-surface-container-lowest border border-outline-variant/50 shadow-xl p-1 space-y-0.5">
+                                  {matchingFolders.map((folder) => (
+                                    <button
+                                      key={folder}
+                                      type="button"
+                                      onClick={() => {
+                                        setFolderQueryByUser((prev) => ({
+                                          ...prev,
+                                          [u.id]: "",
+                                        }));
+                                        void saveUserFolders(u.id, {
+                                          fullRepoAccess: false,
+                                          folderPaths: [...permittedFolders, folder],
+                                        });
+                                      }}
+                                      className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-container text-xs font-mono text-on-surface flex items-center justify-between gap-2"
+                                    >
+                                      <span className="truncate">{folder}</span>
+                                      <span className="text-primary font-sans font-semibold shrink-0">
+                                        + Add
+                                      </span>
+                                    </button>
+                                  ))}
+                                </div>
+                              )}
+                              {matchingFolders[0] && (
+                                <button
+                                  type="button"
+                                  disabled={aclSavingUserId === u.id}
+                                  onClick={() => {
+                                    const target = matchingFolders[0];
+                                    setFolderQueryByUser((prev) => ({
+                                      ...prev,
+                                      [u.id]: "",
+                                    }));
+                                    void saveUserFolders(u.id, {
+                                      fullRepoAccess: false,
+                                      folderPaths: [...permittedFolders, target],
+                                    });
+                                  }}
+                                  className="px-2.5 py-1 rounded-lg bg-primary text-on-primary text-xs font-semibold shrink-0 disabled:opacity-40"
+                                >
+                                  Add
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+
+                    {!isPrivileged && (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {hasFullRepo ? (
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-xs font-medium">
+                            <span>All folders in vault (*)</span>
+                          </span>
+                        ) : permittedFolders.length === 0 ? (
+                          <span className="text-xs text-on-surface-variant italic">
+                            No folders assigned yet.
+                          </span>
+                        ) : (
+                          permittedFolders.map((folder) => (
+                            <span
+                              key={folder}
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/40 text-xs font-mono text-on-surface"
+                            >
+                              <span>{folder}</span>
+                              <button
+                                type="button"
+                                disabled={aclSavingUserId === u.id}
+                                aria-label={`Remove ${folder} from ${u.name}`}
+                                onClick={() =>
+                                  void saveUserFolders(u.id, {
+                                    fullRepoAccess: false,
+                                    folderPaths: permittedFolders.filter(
+                                      (f) => f !== folder
+                                    ),
+                                  })
+                                }
+                                className="text-on-surface-variant hover:text-error font-sans font-bold leading-none"
+                              >
+                                ×
+                              </button>
+                            </span>
+                          ))
+                        )}
+                      </div>
                     )}
                   </div>
-                  <div className="max-h-48 overflow-y-auto p-2 rounded bg-surface-container-low">
-                    <SimTreePreview nodes={simResult.prunedTree} />
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Add ACL Rule Form */}
-            <form
-              onSubmit={handleAddAcl}
-              className="grid grid-cols-1 md:grid-cols-6 gap-2 bg-surface-container-low p-3 rounded-xl border border-outline-variant/40"
-            >
-              <AppSelect
-                compact
-                ariaLabel="Rule repository"
-                value={aclRepoId}
-                onChange={setAclRepoId}
-                options={repos.map((r) => ({ value: r.id, label: r.slug }))}
-              />
-              <AppSelect
-                compact
-                ariaLabel="Rule principal type"
-                value={aclPrincipalType}
-                onChange={(val) => {
-                  const pt = val as "USER" | "GROUP" | "AUTHENTICATED" | "PUBLIC";
-                  setAclPrincipalType(pt);
-                  if (pt === "GROUP") setAclPrincipalId(groups[0]?.id || "");
-                  if (pt === "USER") setAclPrincipalId(users[0]?.id || "");
-                }}
-                options={[
-                  { value: "GROUP", label: "Group" },
-                  { value: "USER", label: "User" },
-                  { value: "AUTHENTICATED", label: "Authenticated" },
-                  { value: "PUBLIC", label: "Public" },
-                ]}
-              />
-              {aclPrincipalType === "GROUP" || aclPrincipalType === "USER" ? (
-                <AppSelect
-                  compact
-                  ariaLabel="Rule principal target"
-                  value={aclPrincipalId}
-                  onChange={setAclPrincipalId}
-                  options={
-                    aclPrincipalType === "GROUP"
-                      ? groups.map((g) => ({ value: g.id, label: g.name }))
-                      : users.map((u) => ({ value: u.id, label: u.name }))
-                  }
-                />
-              ) : (
-                <div className="px-2.5 py-2 text-xs text-on-surface-variant flex items-center">
-                  All {aclPrincipalType.toLowerCase()}
-                </div>
-              )}
-              <AppSelect
-                compact
-                ariaLabel="Rule scope"
-                value={aclScopeType}
-                onChange={(val) =>
-                  setAclScopeType(val as "REPO" | "FOLDER" | "FILE")
-                }
-                options={[
-                  { value: "FOLDER", label: "Folder" },
-                  { value: "FILE", label: "Exact File" },
-                  { value: "REPO", label: "Entire Repo" },
-                ]}
-              />
-              <input
-                value={aclScopeType === "REPO" ? "*" : aclPattern}
-                disabled={aclScopeType === "REPO"}
-                onChange={(e) => setAclPattern(e.target.value)}
-                placeholder="01-Mathematics/**"
-                className="px-2.5 py-2 rounded-xl bg-surface-container-lowest border border-outline-variant/50 text-xs font-mono min-w-0"
-              />
-              <div className="flex gap-1.5 min-w-0">
-                <AppSelect
-                  compact
-                  ariaLabel="Rule effect"
-                  className="flex-1"
-                  value={aclEffect}
-                  onChange={(val) => setAclEffect(val as "ALLOW" | "DENY")}
-                  options={[
-                    { value: "ALLOW", label: "ALLOW" },
-                    { value: "DENY", label: "DENY" },
-                  ]}
-                />
-                <button
-                  type="submit"
-                  className="px-3 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold shrink-0"
-                >
-                  Add
-                </button>
-              </div>
-              {aclScopeType === "FOLDER" && (
-                <label className="md:col-span-6 flex items-center gap-2 text-xs text-on-surface-variant pt-1">
-                  <input
-                    type="checkbox"
-                    checked={aclRecursive}
-                    onChange={(e) => setAclRecursive(e.target.checked)}
-                  />
-                  <span>Recursive subtree (`/**`)</span>
-                </label>
-              )}
-            </form>
-
-            {/* Rules Table */}
-            <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
-                <thead>
-                  <tr className="border-b border-outline-variant/50 text-on-surface-variant font-ui-label-sm uppercase">
-                    <th className="py-2 px-3">Path Pattern</th>
-                    <th className="py-2 px-3">Scope</th>
-                    <th className="py-2 px-3">Principal</th>
-                    <th className="py-2 px-3">Effect</th>
-                    <th className="py-2 px-3 text-right">Action</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-outline-variant/30 font-ui-body text-sm">
-                  {rules.map((r) => (
-                    <tr key={r.id}>
-                      <td className="py-2.5 px-3 font-code-inline text-xs text-on-surface">
-                        /{r.pathPattern}
-                      </td>
-                      <td className="py-2.5 px-3 text-xs text-on-surface-variant">
-                        {r.scopeType}
-                      </td>
-                      <td className="py-2.5 px-3 text-on-surface-variant">
-                        {r.principalLabel || r.principalType}
-                      </td>
-                      <td className="py-2.5 px-3">
-                        <span
-                          className={`px-2 py-0.5 rounded font-ui-label-sm ${
-                            r.effect === "ALLOW"
-                              ? "bg-secondary-fixed text-on-secondary-fixed"
-                              : "bg-error-container text-on-error-container"
-                          }`}
-                        >
-                          {r.effect} ({r.permission.toLowerCase()})
-                        </span>
-                      </td>
-                      <td className="py-2.5 px-3 text-right">
-                        <button
-                          type="button"
-                          onClick={() => void handleDeleteAcl(r.id)}
-                          className="text-error hover:underline text-xs font-medium"
-                        >
-                          Remove
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+                );
+              })}
             </div>
           </section>
 
-          {/* Users & Groups Management */}
+          {/* Users & Invite Links */}
           {isSuperAdmin && (
-            <section className="grid grid-cols-1 md:grid-cols-2 gap-space-md">
+            <section className="space-y-space-md">
               <div className="bg-surface-container-low/50 rounded-xl p-space-md border border-outline-variant/40 space-y-3 min-w-0">
                 <h3 className="font-headline-sm text-on-surface">
                   Users &amp; Invite Links
@@ -1306,7 +1148,7 @@ export function SettingsClient({
                             {u.name}
                           </div>
                           <div className="text-on-surface-variant truncate">
-                            {u.email} • {u.groupNames.join(", ") || "No groups"}
+                            {u.email} • {u.systemRole}
                           </div>
                         </div>
                         <div className="flex items-center gap-1.5 shrink-0">
@@ -1367,78 +1209,6 @@ export function SettingsClient({
                       )}
                     </div>
                   ))}
-                </div>
-              </div>
-
-              <div className="bg-surface-container-low/50 rounded-xl p-space-md border border-outline-variant/40 space-y-3 min-w-0">
-                <h3 className="font-headline-sm text-on-surface">
-                  Study Groups &amp; Memberships
-                </h3>
-                <form
-                  onSubmit={handleCreateGroup}
-                  className="grid grid-cols-1 sm:grid-cols-[minmax(0,1fr)_auto] gap-2 w-full"
-                >
-                  <input
-                    value={newGroupName}
-                    onChange={(e) => setNewGroupName(e.target.value)}
-                    placeholder="New group e.g. Physics-Peers"
-                    className="w-full min-w-0 px-3 py-2 rounded-lg bg-surface-container-lowest border border-outline-variant/40 text-sm"
-                  />
-                  <button
-                    type="submit"
-                    className="w-full sm:w-auto px-3.5 py-2 rounded-lg bg-primary text-on-primary text-xs font-semibold shrink-0"
-                  >
-                    Create
-                  </button>
-                </form>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {groups.map((g) => (
-                    <span
-                      key={g.id}
-                      className="px-2.5 py-1 rounded-full bg-surface-container-lowest border border-outline-variant/30 text-xs font-medium text-on-surface"
-                    >
-                      {g.name} ({g.memberIds.length})
-                    </span>
-                  ))}
-                </div>
-
-                <div className="pt-2 border-t border-outline-variant/30 space-y-2">
-                  <span className="font-ui-label-sm uppercase text-on-surface-variant block">
-                    Assign / Remove Member
-                  </span>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <AppSelect
-                      compact
-                      ariaLabel="Select user"
-                      value={memberAssignUserId}
-                      onChange={setMemberAssignUserId}
-                      options={users.map((u) => ({ value: u.id, label: u.name }))}
-                    />
-                    <AppSelect
-                      compact
-                      ariaLabel="Select group"
-                      value={memberAssignGroupId}
-                      onChange={setMemberAssignGroupId}
-                      options={groups.map((g) => ({ value: g.id, label: g.name }))}
-                    />
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => void handleGroupMember("ADD")}
-                      className="px-3 py-1.5 rounded-lg bg-secondary text-on-secondary text-xs font-medium"
-                    >
-                      Add to Group
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => void handleGroupMember("REMOVE")}
-                      className="px-3 py-1.5 rounded-lg bg-error-container text-on-error-container text-xs font-medium"
-                    >
-                      Remove from Group
-                    </button>
-                  </div>
                 </div>
               </div>
             </section>

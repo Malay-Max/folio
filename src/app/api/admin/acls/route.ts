@@ -18,6 +18,13 @@ const createRuleSchema = z.object({
   permission: z.enum(["READ", "EXPORT"]).default("READ"),
 });
 
+const putUserFoldersSchema = z.object({
+  repositoryId: z.string().min(1),
+  userId: z.string().min(1),
+  fullRepoAccess: z.boolean().default(false),
+  folderPaths: z.array(z.string().min(1)).default([]),
+});
+
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
   const user = await getCurrentUser();
@@ -113,4 +120,71 @@ export async function DELETE(req: NextRequest) {
   });
 
   return NextResponse.json({ ok: true });
+}
+
+export async function PUT(req: NextRequest) {
+  await ensureBootstrapped();
+  const user = await getCurrentUser();
+  if (!user || !isAdminRole(user.systemRole)) {
+    return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+  }
+
+  const body = await req.json().catch(() => null);
+  const parsed = putUserFoldersSchema.safeParse(body);
+  if (!parsed.success) {
+    return NextResponse.json(
+      { error: "Invalid folder permission payload" },
+      { status: 400 }
+    );
+  }
+
+  const { repositoryId, userId, fullRepoAccess, folderPaths } = parsed.data;
+  const uniqueFolders = Array.from(
+    new Set(
+      folderPaths
+        .map((p) => normalizeRepoPath(p).replace(/\/\*+$/, ""))
+        .filter(Boolean)
+    )
+  );
+
+  const db = getDb();
+  const now = new Date().toISOString();
+
+  await db.transaction(async (tx) => {
+    await tx.run(
+      `DELETE FROM access_rules WHERE repository_id = $1 AND principal_type = 'USER' AND principal_id = $2`,
+      [repositoryId, userId]
+    );
+
+    if (fullRepoAccess) {
+      await tx.run(
+        `INSERT INTO access_rules (
+           id, repository_id, principal_type, principal_id, scope_type,
+           path_pattern, recursive, effect, permission, created_at
+         ) VALUES ($1, $2, 'USER', $3, 'REPO', '*', 1, 'ALLOW', 'READ', $4)`,
+        [crypto.randomUUID(), repositoryId, userId, now]
+      );
+    } else {
+      for (const folder of uniqueFolders) {
+        await tx.run(
+          `INSERT INTO access_rules (
+             id, repository_id, principal_type, principal_id, scope_type,
+             path_pattern, recursive, effect, permission, created_at
+           ) VALUES ($1, $2, 'USER', $3, 'FOLDER', $4, 1, 'ALLOW', 'READ', $5)`,
+          [crypto.randomUUID(), repositoryId, userId, `${folder}/**`, now]
+        );
+      }
+    }
+  });
+
+  await writeAuditLog({
+    actorUserId: user.id,
+    action: "USER_FOLDER_PERMISSIONS_UPDATED",
+    targetType: "USER",
+    targetId: userId,
+    metadata: { repositoryId, fullRepoAccess, folderPaths: uniqueFolders },
+  });
+
+  const rules = await getAccessRulesForRepo(repositoryId);
+  return NextResponse.json({ ok: true, rules });
 }

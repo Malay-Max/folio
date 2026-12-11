@@ -562,6 +562,18 @@ export interface DeviceTelemetryView {
   updatedAt: string;
 }
 
+export interface DailyStudyPoint {
+  date: string;
+  totalSeconds: number;
+  sessionsCount: number;
+}
+
+export interface ActivityBreakdownItem {
+  type: string;
+  seconds: number;
+  count: number;
+}
+
 export interface StudyDashboardData {
   activeTimer: ActiveBannerState | null;
   deviceTelemetry: DeviceTelemetryView | null;
@@ -574,6 +586,10 @@ export interface StudyDashboardData {
   lastSyncedAt: string | null;
   goals: StudyGoalView[];
   recentSessions: StudySessionView[];
+  dailyHistory: DailyStudyPoint[];
+  hourlyToday: number[];
+  hourlyAllTime: number[];
+  activityBreakdown: ActivityBreakdownItem[];
 }
 
 function computeStreaksFromDates(sortedDescDates: string[], todayStr: string): {
@@ -962,7 +978,7 @@ export async function getUserStudyDashboardData(
     }
   }
 
-  const recentSessions: StudySessionView[] = sessions.slice(0, 15).map((s) => ({
+  const recentSessions: StudySessionView[] = sessions.slice(0, 200).map((s) => ({
     id: s.id,
     goalName: goalNameMap.get(s.goal_id) || s.goal_id,
     subjectName: subjectNameMap.get(s.subject_id) || s.subject_id,
@@ -976,6 +992,50 @@ export async function getUserStudyDashboardData(
     notes: s.notes ?? null,
   }));
 
+  // Historic series for /study-tracker charts
+  const dailyMap = new Map<string, { totalSeconds: number; sessionsCount: number }>();
+  const hourlyToday = Array.from({ length: 24 }, () => 0);
+  const hourlyAllTime = Array.from({ length: 24 }, () => 0);
+  const activityMap = new Map<string, { seconds: number; count: number }>();
+
+  for (const s of sessions) {
+    const dur = Number(s.duration_seconds) || 0;
+    const dEntry = dailyMap.get(s.date) || { totalSeconds: 0, sessionsCount: 0 };
+    dEntry.totalSeconds += dur;
+    dEntry.sessionsCount += 1;
+    dailyMap.set(s.date, dEntry);
+
+    const hr = Math.min(23, Math.max(0, Number(s.start_hour) || 0));
+    hourlyAllTime[hr] += dur;
+    if (s.date === todayStr) {
+      hourlyToday[hr] += dur;
+    }
+
+    const actKey = (s.activity_type || "untagged").toLowerCase();
+    const actEntry = activityMap.get(actKey) || { seconds: 0, count: 0 };
+    actEntry.seconds += dur;
+    actEntry.count += 1;
+    activityMap.set(actKey, actEntry);
+  }
+
+  const dailyHistory: DailyStudyPoint[] = Array.from(dailyMap.entries())
+    .map(([date, info]) => ({
+      date,
+      totalSeconds: info.totalSeconds,
+      sessionsCount: info.sessionsCount,
+    }))
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  const activityBreakdown: ActivityBreakdownItem[] = Array.from(
+    activityMap.entries()
+  )
+    .map(([type, info]) => ({
+      type,
+      seconds: info.seconds,
+      count: info.count,
+    }))
+    .sort((a, b) => b.seconds - a.seconds);
+
   return {
     activeTimer,
     deviceTelemetry,
@@ -988,5 +1048,9 @@ export async function getUserStudyDashboardData(
     lastSyncedAt: latestLog?.synced_at ?? null,
     goals: goalViews,
     recentSessions,
+    dailyHistory,
+    hourlyToday,
+    hourlyAllTime,
+    activityBreakdown,
   };
 }
