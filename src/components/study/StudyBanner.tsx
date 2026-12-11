@@ -1,0 +1,100 @@
+"use client";
+
+import React, { useEffect, useState } from "react";
+import type { ActiveBannerState } from "@/lib/study/study-queries";
+import { useOnlineStatus } from "@/lib/offline/use-online-status";
+
+function formatClock(totalSeconds: number): string {
+  const s = Math.max(0, Math.floor(totalSeconds));
+  const hrs = Math.floor(s / 3600);
+  const mins = Math.floor((s % 3600) / 60);
+  const secs = s % 60;
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return hrs > 0 ? `${hrs}:${pad(mins)}:${pad(secs)}` : `${pad(mins)}:${pad(secs)}`;
+}
+
+export function StudyBanner({
+  initialActiveTimer,
+}: {
+  initialActiveTimer: ActiveBannerState | null;
+}) {
+  const isOnline = useOnlineStatus();
+  const [timer, setTimer] = useState<ActiveBannerState | null>(initialActiveTimer);
+  const [nowMs, setNowMs] = useState<number>(() => Date.now());
+
+  useEffect(() => {
+    setTimer(initialActiveTimer);
+  }, [initialActiveTimer]);
+
+  // Tick elapsed time every second while running & not paused
+  useEffect(() => {
+    if (!timer || !timer.running || timer.paused) return;
+    const id = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [timer]);
+
+  // Poll /api/study every 20s while visible and online
+  useEffect(() => {
+    if (!isOnline) return;
+    const poll = async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const res = await fetch("/api/study", { cache: "no-store" });
+        if (!res.ok) return;
+        const data = (await res.json()) as {
+          activeTimer?: ActiveBannerState | null;
+        };
+        if (data.activeTimer !== undefined) {
+          setTimer(data.activeTimer);
+        }
+      } catch {
+        // ignore transient errors
+      }
+    };
+    const id = window.setInterval(() => void poll(), 20000);
+    return () => window.clearInterval(id);
+  }, [isOnline]);
+
+  if (!timer || !timer.running) return null;
+
+  const extraSeconds =
+    !timer.paused && timer.startTimeEpoch
+      ? Math.max(0, Math.floor(nowMs / 1000 - timer.startTimeEpoch))
+      : 0;
+  const displaySeconds = timer.elapsedSeconds + extraSeconds;
+
+  const breadcrumb = [timer.goalName, timer.subjectName, timer.unitName]
+    .filter(Boolean)
+    .join(" → ");
+
+  return (
+    <div className="rounded-xl px-4 py-3 border border-emerald-500/35 bg-emerald-500/10 flex flex-wrap items-center justify-between gap-3">
+      <div className="flex items-center gap-2.5 min-w-0">
+        <span className="relative flex h-2.5 w-2.5 shrink-0">
+          {!timer.paused && (
+            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 opacity-75" />
+          )}
+          <span
+            className={`relative inline-flex rounded-full h-2.5 w-2.5 ${
+              timer.paused ? "bg-amber-500" : "bg-emerald-500"
+            }`}
+          />
+        </span>
+        <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold uppercase tracking-wider bg-surface-container-lowest text-on-surface border border-outline-variant/30 shrink-0">
+          {timer.paused ? "Paused on Kindle" : "Live on Kindle"}
+        </span>
+        {breadcrumb && (
+          <span className="text-xs font-medium text-on-surface truncate">
+            {breadcrumb}
+          </span>
+        )}
+      </div>
+      <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300 shrink-0 tabular-nums">
+        <span className="material-symbols-outlined text-[16px]">timer</span>
+        <span>{formatClock(displaySeconds)}</span>
+      </div>
+    </div>
+  );
+}

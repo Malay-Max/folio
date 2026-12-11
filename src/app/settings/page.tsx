@@ -44,6 +44,8 @@ export default async function SettingsPage() {
     name: string;
     systemRole: string;
     status: string;
+    studySyncEnabled?: boolean;
+    studySyncToken?: string | null;
     groupIds: string[];
     groupNames: string[];
   }> = [];
@@ -77,7 +79,11 @@ export default async function SettingsPage() {
       name: string;
       system_role: string;
       status: string;
-    }>(`SELECT id, email, name, system_role, status FROM users ORDER BY created_at ASC`);
+      study_sync_enabled: number;
+      study_sync_token: string | null;
+    }>(
+      `SELECT id, email, name, system_role, status, study_sync_enabled, study_sync_token FROM users ORDER BY created_at ASC`
+    );
     const groupRows = await db.query<{
       id: string;
       name: string;
@@ -107,6 +113,8 @@ export default async function SettingsPage() {
         name: u.name,
         systemRole: u.system_role,
         status: u.status,
+        studySyncEnabled: Boolean(u.study_sync_enabled),
+        studySyncToken: u.study_sync_token ?? null,
         groupIds: gids,
         groupNames: gnames,
       };

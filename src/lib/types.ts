@@ -36,6 +36,8 @@ export interface UserRecord {
   preferences: UserPreferences;
   groupIds: string[];
   groupNames: string[];
+  studySyncEnabled?: boolean;
+  studySyncToken?: string | null;
   createdAt: string;
 }
 

@@ -11,11 +11,15 @@ import {
   getReviewDueItems,
   getUserBookmarks,
 } from "@/lib/db/queries";
+import { getDb } from "@/lib/db";
 import { getErrorNotebookSummary } from "@/lib/db/practice-queries";
+import { getUserStudyDashboardData } from "@/lib/study/study-queries";
 import { LandingView } from "@/components/LandingView";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { GroupLeaderboardCard } from "@/components/GroupLeaderboardCard";
 import { PracticeLaunchpad } from "@/components/practice/PracticeLaunchpad";
+import { StudyBanner } from "@/components/study/StudyBanner";
+import { KindleStudySection } from "@/components/study/KindleStudySection";
 
 export const dynamic = "force-dynamic";
 
@@ -33,13 +37,16 @@ export default async function HomePage() {
   const treeData = activeRepo
     ? await getAuthorizedTreeForRepo(activeRepo.id, ctx)
     : { tree: [], flatFiles: [], totalFiles: 0 };
-  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard, errorSummary] = await Promise.all([
+  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard, errorSummary, studyData] = await Promise.all([
     getUserBookmarks(user.id, ctx),
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
     getReviewDueItems(user.id, ctx, 6),
     getGroupStudyLeaderboard(user.id, 7),
     getErrorNotebookSummary(user.id),
+    user.studySyncEnabled
+      ? getUserStudyDashboardData(getDb(), user.id)
+      : Promise.resolve(null),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -115,6 +122,15 @@ export default async function HomePage() {
           <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Group Leaderboard</span>
         </a>
+        {user.studySyncEnabled && (
+          <a
+            href="#sec-study"
+            className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+          >
+            <span className="font-code-block text-code-block">5.</span>
+            <span className="truncate">Kindle Study</span>
+          </a>
+        )}
       </nav>
 
       <div className="bg-surface-container-lowest p-space-sm rounded-xl shadow-sm space-y-space-xs border border-outline-variant/30">
@@ -173,6 +189,9 @@ export default async function HomePage() {
     >
       <div className="px-4 md:px-space-lg py-space-md md:py-space-lg flex justify-center">
         <div className="w-full max-w-4xl bg-surface-container-lowest rounded-xl border border-outline-variant/40 shadow-sm p-4 sm:p-space-lg flex flex-col gap-space-lg">
+          {user.studySyncEnabled && studyData && (
+            <StudyBanner initialActiveTimer={studyData.activeTimer} />
+          )}
           {/* Continue Studying Hero Card */}
           {heroTarget ? (
             <section
@@ -317,6 +336,14 @@ export default async function HomePage() {
             initialGroupNames={leaderboard.groupNames}
             initialEntries={leaderboard.entries}
           />
+
+          {/* Kindle Study Tracker (Scoped to Allowed Users) */}
+          {user.studySyncEnabled && studyData && (
+            <KindleStudySection
+              initialData={studyData}
+              syncToken={user.studySyncToken ?? null}
+            />
+          )}
         </div>
       </div>
     </WorkspaceShell>

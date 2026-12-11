@@ -7,6 +7,8 @@ export const SCHEMA_STATEMENTS = [
     system_role TEXT NOT NULL DEFAULT 'MEMBER',
     status TEXT NOT NULL DEFAULT 'ACTIVE',
     preferences TEXT NOT NULL DEFAULT '{}',
+    study_sync_enabled INTEGER NOT NULL DEFAULT 0,
+    study_sync_token TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS groups (
@@ -236,4 +238,81 @@ export const SCHEMA_STATEMENTS = [
     ip_address TEXT,
     created_at TEXT NOT NULL
   )`,
+  `CREATE TABLE IF NOT EXISTS study_goals (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    status TEXT NOT NULL DEFAULT 'active',
+    created_at_epoch INTEGER,
+    ended_at_epoch INTEGER,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS study_subjects (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_subjects_user_goal ON study_subjects (user_id, goal_id)`,
+  `CREATE TABLE IF NOT EXISTS study_units (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    name TEXT NOT NULL,
+    completed INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_units_user_subject ON study_units (user_id, subject_id)`,
+  `CREATE TABLE IF NOT EXISTS study_sessions (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    device_id TEXT NOT NULL,
+    goal_id TEXT NOT NULL,
+    subject_id TEXT NOT NULL,
+    unit_id TEXT,
+    date TEXT NOT NULL,
+    start_time TEXT NOT NULL,
+    end_time TEXT NOT NULL,
+    start_hour INTEGER NOT NULL DEFAULT 0,
+    duration_seconds INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_sessions_user_date ON study_sessions (user_id, date)`,
+  `CREATE TABLE IF NOT EXISTS study_active_state (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    active_goal_id TEXT,
+    timer_json TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, device_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS study_sync_logs (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    synced_at TEXT NOT NULL,
+    goals_count INTEGER NOT NULL DEFAULT 0,
+    subjects_count INTEGER NOT NULL DEFAULT 0,
+    units_count INTEGER NOT NULL DEFAULT 0,
+    sessions_count INTEGER NOT NULL DEFAULT 0,
+    total_seconds INTEGER NOT NULL DEFAULT 0
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_sync_logs_user ON study_sync_logs (user_id, synced_at)`,
+  `CREATE TABLE IF NOT EXISTS study_sync_backups (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_id TEXT NOT NULL,
+    exported_at TEXT,
+    payload_json TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_sync_backups_user_device ON study_sync_backups (user_id, device_id, created_at)`,
 ];

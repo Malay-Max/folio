@@ -26,6 +26,8 @@ interface AdminUserItem {
   name: string;
   systemRole: string;
   status: string;
+  studySyncEnabled?: boolean;
+  studySyncToken?: string | null;
   groupIds: string[];
   groupNames: string[];
 }
@@ -366,6 +368,49 @@ export function SettingsClient({
     }
   };
 
+  const toggleUserKindleSync = async (
+    u: AdminUserItem,
+    opts?: { regenerate?: boolean }
+  ) => {
+    const nextEnabled = opts?.regenerate ? true : !u.studySyncEnabled;
+    const res = await fetch("/api/admin/users", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        userId: u.id,
+        studySyncEnabled: nextEnabled,
+        regenerateStudySyncToken: Boolean(opts?.regenerate),
+      }),
+    });
+    const data = (await res.json().catch(() => ({}))) as {
+      ok?: boolean;
+      studySyncEnabled?: boolean;
+      studySyncToken?: string | null;
+    };
+    if (res.ok) {
+      setUsers((prev) =>
+        prev.map((item) =>
+          item.id === u.id
+            ? {
+                ...item,
+                studySyncEnabled: data.studySyncEnabled ?? nextEnabled,
+                studySyncToken:
+                  data.studySyncToken !== undefined
+                    ? data.studySyncToken
+                    : item.studySyncToken,
+              }
+            : item
+        )
+      );
+      setStatusBanner(
+        opts?.regenerate
+          ? `Regenerated Kindle Sync token for ${u.name}.`
+          : `Kindle Sync ${nextEnabled ? "enabled" : "disabled"} for ${u.name}.`
+      );
+      router.refresh();
+    }
+  };
+
   const handleCreateGroup = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!newGroupName.trim()) return;
@@ -686,6 +731,44 @@ export function SettingsClient({
             </button>
           </div>
         </div>
+
+        {/* Kindle Study Sync (visible only if enabled for this user) */}
+        {user.studySyncEnabled && (
+          <div className="pt-space-sm border-t border-outline-variant/30 space-y-2.5">
+            <div>
+              <label className="block font-ui-label-sm uppercase text-on-surface-variant font-semibold">
+                Kindle Study Sync
+              </label>
+              <p className="text-xs text-on-surface-variant">
+                Use this Bearer token in your Kindle Lua study tracker plugin to sync live timers, sessions, and units.
+              </p>
+            </div>
+            <div className="p-3 rounded-xl bg-surface-container-low border border-outline-variant/40 space-y-2 text-xs">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <span className="font-mono text-on-surface truncate max-w-full">
+                  {user.studySyncToken || "No token generated yet"}
+                </span>
+                {user.studySyncToken && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void navigator.clipboard?.writeText(user.studySyncToken!);
+                      setStatusBanner("Copied Kindle Sync token to clipboard.");
+                    }}
+                    className="px-2.5 py-1 rounded-lg bg-primary text-on-primary font-semibold shrink-0"
+                  >
+                    Copy Token
+                  </button>
+                )}
+              </div>
+              <div className="text-[11px] text-on-surface-variant font-mono space-y-0.5">
+                <div>Health: GET /api/health</div>
+                <div>Timer: POST /api/sync/timer</div>
+                <div>Snapshot: POST /api/sync/snapshot</div>
+              </div>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Admin Sections */}
@@ -1211,32 +1294,76 @@ export function SettingsClient({
                     Invite URL: {inviteUrlOut}
                   </div>
                 )}
-                <div className="space-y-2 max-h-60 overflow-y-auto">
+                <div className="space-y-2 max-h-72 overflow-y-auto">
                   {users.map((u) => (
                     <div
                       key={u.id}
-                      className="flex items-center justify-between gap-2 p-2 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs"
+                      className="flex flex-col gap-1.5 p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/30 text-xs"
                     >
-                      <div className="min-w-0">
-                        <div className="font-semibold text-on-surface truncate">
-                          {u.name}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="min-w-0">
+                          <div className="font-semibold text-on-surface truncate">
+                            {u.name}
+                          </div>
+                          <div className="text-on-surface-variant truncate">
+                            {u.email} • {u.groupNames.join(", ") || "No groups"}
+                          </div>
                         </div>
-                        <div className="text-on-surface-variant truncate">
-                          {u.email} • {u.groupNames.join(", ") || "No groups"}
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <button
+                            type="button"
+                            onClick={() => void toggleUserKindleSync(u)}
+                            title="Toggle Kindle Study Sync access"
+                            className={`px-2 py-1 rounded font-semibold ${
+                              u.studySyncEnabled
+                                ? "bg-primary-fixed text-on-primary-fixed"
+                                : "bg-surface-container text-on-surface-variant"
+                            }`}
+                          >
+                            {u.studySyncEnabled ? "Kindle: ON" : "Kindle: OFF"}
+                          </button>
+                          {u.id !== user.id && (
+                            <button
+                              type="button"
+                              onClick={() => void toggleUserStatus(u)}
+                              className={`px-2 py-1 rounded font-semibold ${
+                                u.status === "ACTIVE"
+                                  ? "bg-secondary-fixed text-on-secondary-fixed"
+                                  : "bg-error-container text-on-error-container"
+                              }`}
+                            >
+                              {u.status}
+                            </button>
+                          )}
                         </div>
                       </div>
-                      {u.id !== user.id && (
-                        <button
-                          type="button"
-                          onClick={() => void toggleUserStatus(u)}
-                          className={`px-2 py-1 rounded font-semibold shrink-0 ${
-                            u.status === "ACTIVE"
-                              ? "bg-secondary-fixed text-on-secondary-fixed"
-                              : "bg-error-container text-on-error-container"
-                          }`}
-                        >
-                          {u.status}
-                        </button>
+                      {u.studySyncEnabled && u.studySyncToken && (
+                        <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 border-t border-outline-variant/25">
+                          <span className="font-mono text-[11px] text-on-surface-variant truncate max-w-[180px]">
+                            {u.studySyncToken}
+                          </span>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              onClick={() => {
+                                void navigator.clipboard?.writeText(u.studySyncToken!);
+                                setStatusBanner(`Copied token for ${u.name}.`);
+                              }}
+                              className="px-2 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface font-medium"
+                            >
+                              Copy
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void toggleUserKindleSync(u, { regenerate: true })
+                              }
+                              className="px-2 py-0.5 rounded bg-surface-container hover:bg-surface-container-high text-on-surface font-medium"
+                            >
+                              Regenerate
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   ))}

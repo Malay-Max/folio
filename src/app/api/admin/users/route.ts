@@ -7,6 +7,7 @@ import { getCurrentUser, isAdminRole } from "@/lib/auth/session";
 import { hashPassword, hashToken, randomToken } from "@/lib/crypto";
 import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
 import { writeAuditLog } from "@/lib/db/queries";
+import { generateStudySyncToken } from "@/lib/study/study-sync-auth";
 
 const createUserSchema = z.object({
   mode: z.enum(["DIRECT", "INVITE"]).default("DIRECT"),
@@ -21,6 +22,8 @@ const patchUserSchema = z.object({
   userId: z.string().min(1),
   status: z.enum(["ACTIVE", "SUSPENDED"]).optional(),
   systemRole: z.enum(["SUPER_ADMIN", "REPO_ADMIN", "MEMBER"]).optional(),
+  studySyncEnabled: z.boolean().optional(),
+  regenerateStudySyncToken: z.boolean().optional(),
 });
 
 export async function GET() {
@@ -37,9 +40,11 @@ export async function GET() {
     name: string;
     system_role: string;
     status: string;
+    study_sync_enabled: number;
+    study_sync_token: string | null;
     created_at: string;
   }>(
-    `SELECT id, email, name, system_role, status, created_at FROM users ORDER BY created_at ASC`
+    `SELECT id, email, name, system_role, status, study_sync_enabled, study_sync_token, created_at FROM users ORDER BY created_at ASC`
   );
 
   const memberships = await db.query<{
@@ -60,6 +65,8 @@ export async function GET() {
       name: u.name,
       systemRole: u.system_role,
       status: u.status,
+      studySyncEnabled: Boolean(u.study_sync_enabled),
+      studySyncToken: u.study_sync_token ?? null,
       createdAt: u.created_at,
       groupIds: userGroups.map((g) => g.group_id),
       groupNames: userGroups.map((g) => g.group_name),
@@ -199,13 +206,52 @@ export async function PATCH(req: NextRequest) {
     ]);
   }
 
+  let studySyncEnabledOut: boolean | undefined;
+  let studySyncTokenOut: string | null | undefined;
+  if (
+    parsed.data.studySyncEnabled !== undefined ||
+    parsed.data.regenerateStudySyncToken
+  ) {
+    const target = await db.get<{
+      study_sync_enabled: number;
+      study_sync_token: string | null;
+    }>(
+      `SELECT study_sync_enabled, study_sync_token FROM users WHERE id = $1`,
+      [parsed.data.userId]
+    );
+    const nextEnabled =
+      parsed.data.studySyncEnabled !== undefined
+        ? parsed.data.studySyncEnabled
+        : Boolean(target?.study_sync_enabled);
+    let nextToken = target?.study_sync_token ?? null;
+    if (parsed.data.regenerateStudySyncToken || (nextEnabled && !nextToken)) {
+      nextToken = generateStudySyncToken();
+    }
+    await db.run(
+      `UPDATE users SET study_sync_enabled = $1, study_sync_token = $2 WHERE id = $3`,
+      [nextEnabled ? 1 : 0, nextToken, parsed.data.userId]
+    );
+    studySyncEnabledOut = nextEnabled;
+    studySyncTokenOut = nextToken;
+  }
+
   await writeAuditLog({
     actorUserId: admin.id,
     action: "USER_UPDATED",
     targetType: "USER",
     targetId: parsed.data.userId,
-    metadata: parsed.data,
+    metadata: {
+      userId: parsed.data.userId,
+      status: parsed.data.status,
+      systemRole: parsed.data.systemRole,
+      studySyncEnabled: parsed.data.studySyncEnabled,
+      regeneratedToken: Boolean(parsed.data.regenerateStudySyncToken),
+    },
   });
 
-  return NextResponse.json({ ok: true });
+  return NextResponse.json({
+    ok: true,
+    studySyncEnabled: studySyncEnabledOut,
+    studySyncToken: studySyncTokenOut,
+  });
 }

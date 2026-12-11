@@ -46,6 +46,15 @@ class SqliteAdapter implements DbClient {
     for (const stmt of SCHEMA_STATEMENTS) {
       this.db.exec(stmt);
     }
+    const userCols = this.db.prepare("PRAGMA table_info(users)").all() as Array<{ name: string }>;
+    const colNames = new Set(userCols.map((c) => c.name));
+    if (!colNames.has("study_sync_enabled")) {
+      this.db.exec("ALTER TABLE users ADD COLUMN study_sync_enabled INTEGER NOT NULL DEFAULT 0;");
+    }
+    if (!colNames.has("study_sync_token")) {
+      this.db.exec("ALTER TABLE users ADD COLUMN study_sync_token TEXT;");
+    }
+    this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_study_sync_token ON users (study_sync_token);");
   }
 
   async query<T = Record<string, unknown>>(
@@ -104,6 +113,15 @@ class PostgresAdapter implements DbClient {
         for (const stmt of SCHEMA_STATEMENTS) {
           await this.pool.query(stmt);
         }
+        await this.pool.query(
+          "ALTER TABLE users ADD COLUMN IF NOT EXISTS study_sync_enabled INTEGER NOT NULL DEFAULT 0"
+        );
+        await this.pool.query(
+          "ALTER TABLE users ADD COLUMN IF NOT EXISTS study_sync_token TEXT"
+        );
+        await this.pool.query(
+          "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_study_sync_token ON users (study_sync_token)"
+        );
       })().catch((err) => {
         this.readyPromise = null;
         throw err;

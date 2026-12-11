@@ -20,13 +20,15 @@ interface DbUserRow {
   system_role: SystemRole;
   status: UserStatus;
   preferences: string;
+  study_sync_enabled?: number;
+  study_sync_token?: string | null;
   created_at: string;
 }
 
 export async function getUserById(userId: string): Promise<UserRecord | null> {
   const db = getDb();
   const row = await db.get<DbUserRow>(
-    `SELECT id, email, name, system_role, status, preferences, created_at
+    `SELECT id, email, name, system_role, status, preferences, study_sync_enabled, study_sync_token, created_at
      FROM users WHERE id = $1`,
     [userId]
   );
@@ -57,6 +59,8 @@ export async function getUserById(userId: string): Promise<UserRecord | null> {
     preferences: { ...DEFAULT_USER_PREFERENCES, ...parsedPrefs },
     groupIds: groups.map((g) => g.id),
     groupNames: groups.map((g) => g.name),
+    studySyncEnabled: Boolean(row.study_sync_enabled),
+    studySyncToken: row.study_sync_token ?? null,
     createdAt: row.created_at,
   };
 }
