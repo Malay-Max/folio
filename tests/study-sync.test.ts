@@ -240,4 +240,154 @@ describe("Kindle Snapshot Sync, Empty-Wipe Guard, Backup Rotation & Dashboard", 
     );
     expect(staleUnits.map((u) => u.id)).toEqual(["u1"]);
   });
+
+  it("persists rich planning, weightage, telemetry, session tags, and goal_summaries", async () => {
+    const db = createTestDb(":memory:");
+    const token = generateStudySyncToken();
+    await seedTestUser(db, {
+      id: "u-rich",
+      email: "rich@example.com",
+      enabled: true,
+      token,
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const futureExam = new Date(Date.now() + 30 * 86400 * 1000)
+      .toISOString()
+      .slice(0, 10);
+
+    const snap = await applyStudySnapshot(db, "u-rich", {
+      schema_version: 2,
+      device_id: "kindle-scribe",
+      device: {
+        battery_percent: 84,
+        plugin_version: "2.1.0",
+        client_timezone_offset: 330,
+      },
+      goals: [
+        {
+          id: "g-rich",
+          name: "UPHESC 2027",
+          status: "active",
+          daily_target_minutes: 60,
+          exam_date: futureExam,
+          updated_at: Math.floor(Date.now() / 1000),
+        },
+      ],
+      subjects: [
+        {
+          id: "s-gs",
+          goal_id: "g-rich",
+          name: "General Studies",
+          paper_group: "Paper 1 (GS)",
+          target_weight_pct: 30,
+          units: [
+            {
+              id: "u-gs-1",
+              name: "ICT Basics",
+              completed: true,
+              completed_at: new Date().toISOString(),
+            },
+          ],
+        },
+        {
+          id: "s-eng",
+          goal_id: "g-rich",
+          name: "British Literature",
+          paper_group: "Paper 2 (Eng)",
+          target_weight_pct: 70,
+          units: [
+            { id: "u-eng-1", name: "Chaucer", completed: false },
+          ],
+        },
+      ],
+      sessions: [
+        {
+          id: "sess-gs",
+          goal_id: "g-rich",
+          subject_id: "s-gs",
+          unit_id: "u-gs-1",
+          date: today,
+          start_time: "10:00",
+          end_time: "10:30",
+          start_hour: 10,
+          duration_seconds: 1800,
+          source: "timer",
+          activity_type: "notes",
+          notes: "Revised networking protocols",
+        },
+        {
+          id: "sess-eng",
+          goal_id: "g-rich",
+          subject_id: "s-eng",
+          unit_id: "u-eng-1",
+          date: today,
+          start_time: "11:00",
+          end_time: "12:00",
+          start_hour: 11,
+          duration_seconds: 3600,
+          source: "manual",
+          activity_type: "pyq",
+        },
+      ],
+      active_timer: {
+        running: true,
+        paused: true,
+        goal_id: "g-rich",
+        subject_id: "s-eng",
+        unit_id: "u-eng-1",
+        elapsed_seconds: 900,
+        total_paused_seconds: 120,
+        pause_start: Math.floor(Date.now() / 1000) - 10,
+      },
+      goal_summaries: [
+        {
+          goal_id: "g-rich",
+          current_streak_days: 5,
+          best_streak_days: 12,
+          studied_today: true,
+          active_days_count: 14,
+          met_target_days: 10,
+          days_left: 30,
+          total_units: 2,
+          completed_units: 1,
+          incomplete_units: 1,
+          untouched_units: 0,
+          completion_pct: 50,
+          required_units_per_day: 0.03,
+          peak_hour: 11,
+          avg_session_seconds: 2700,
+          best_session_seconds: 3600,
+          avg_active_day_seconds: 5400,
+          best_day_seconds: 5400,
+        },
+      ],
+    });
+
+    expect(snap.ok).toBe(true);
+
+    const dash = await getUserStudyDashboardData(db, "u-rich");
+    expect(dash.deviceTelemetry?.batteryPercent).toBe(84);
+    expect(dash.deviceTelemetry?.pluginVersion).toBe("2.1.0");
+    expect(dash.activeTimer?.totalPausedSeconds).toBe(120);
+    expect(dash.goals[0].dailyTargetMinutes).toBe(60);
+    expect(dash.goals[0].summary.currentStreakDays).toBe(5);
+    expect(dash.goals[0].summary.bestStreakDays).toBe(12);
+    expect(dash.goals[0].paperGroups).toEqual([
+      {
+        name: "Paper 1 (GS)",
+        actualSeconds: 1800,
+        actualPct: 33,
+        targetWeightPct: 30,
+      },
+      {
+        name: "Paper 2 (Eng)",
+        actualSeconds: 3600,
+        actualPct: 67,
+        targetWeightPct: 70,
+      },
+    ]);
+    expect(dash.recentSessions[0].activityType).toBe("pyq");
+    expect(dash.recentSessions[1].notes).toBe("Revised networking protocols");
+  });
 });

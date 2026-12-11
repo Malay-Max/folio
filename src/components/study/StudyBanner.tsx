@@ -26,9 +26,9 @@ export function StudyBanner({
     setTimer(initialActiveTimer);
   }, [initialActiveTimer]);
 
-  // Tick elapsed time every second while running & not paused
+  // Tick elapsed time every second while running
   useEffect(() => {
-    if (!timer || !timer.running || timer.paused) return;
+    if (!timer || !timer.running) return;
     const id = window.setInterval(() => {
       setNowMs(Date.now());
     }, 1000);
@@ -59,11 +59,17 @@ export function StudyBanner({
 
   if (!timer || !timer.running) return null;
 
-  const extraSeconds =
+  const extraActiveSeconds =
     !timer.paused && timer.startTimeEpoch
       ? Math.max(0, Math.floor(nowMs / 1000 - timer.startTimeEpoch))
       : 0;
-  const displaySeconds = timer.elapsedSeconds + extraSeconds;
+  const displaySeconds = timer.elapsedSeconds + extraActiveSeconds;
+
+  const livePauseExtra =
+    timer.paused && timer.pauseStartEpoch
+      ? Math.max(0, Math.floor(nowMs / 1000 - timer.pauseStartEpoch))
+      : 0;
+  const totalPausedDisplay = (timer.totalPausedSeconds || 0) + livePauseExtra;
 
   const breadcrumb = [timer.goalName, timer.subjectName, timer.unitName]
     .filter(Boolean)
@@ -91,9 +97,16 @@ export function StudyBanner({
           </span>
         )}
       </div>
-      <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300 shrink-0 tabular-nums">
-        <span className="material-symbols-outlined text-[16px]">timer</span>
-        <span>{formatClock(displaySeconds)}</span>
+      <div className="flex items-center gap-3 shrink-0 tabular-nums">
+        {totalPausedDisplay > 0 && (
+          <span className="text-[11px] font-mono text-on-surface-variant">
+            Paused {formatClock(totalPausedDisplay)}
+          </span>
+        )}
+        <div className="flex items-center gap-1.5 font-mono text-sm font-bold text-emerald-700 dark:text-emerald-300">
+          <span className="material-symbols-outlined text-[16px]">timer</span>
+          <span>{formatClock(displaySeconds)}</span>
+        </div>
       </div>
     </div>
   );

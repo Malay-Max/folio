@@ -55,6 +55,25 @@ class SqliteAdapter implements DbClient {
       this.db.exec("ALTER TABLE users ADD COLUMN study_sync_token TEXT;");
     }
     this.db.exec("CREATE UNIQUE INDEX IF NOT EXISTS idx_users_study_sync_token ON users (study_sync_token);");
+
+    const addColumnIfMissing = (table: string, col: string, def: string) => {
+      const cols = this.db.prepare(`PRAGMA table_info(${table})`).all() as Array<{ name: string }>;
+      if (!cols.some((c) => c.name === col)) {
+        this.db.exec(`ALTER TABLE ${table} ADD COLUMN ${col} ${def};`);
+      }
+    };
+    addColumnIfMissing("study_goals", "daily_target_minutes", "INTEGER");
+    addColumnIfMissing("study_goals", "exam_date", "TEXT");
+    addColumnIfMissing("study_subjects", "paper_group", "TEXT");
+    addColumnIfMissing("study_subjects", "target_weight_pct", "REAL");
+    addColumnIfMissing("study_units", "completed_at", "TEXT");
+    addColumnIfMissing("study_units", "revision_count", "INTEGER");
+    addColumnIfMissing("study_units", "last_studied_date", "TEXT");
+    addColumnIfMissing("study_sessions", "source", "TEXT");
+    addColumnIfMissing("study_sessions", "activity_type", "TEXT");
+    addColumnIfMissing("study_sessions", "notes", "TEXT");
+    addColumnIfMissing("study_active_state", "device_telemetry_json", "TEXT");
+    addColumnIfMissing("study_active_state", "goal_summaries_json", "TEXT");
   }
 
   async query<T = Record<string, unknown>>(
@@ -122,6 +141,23 @@ class PostgresAdapter implements DbClient {
         await this.pool.query(
           "CREATE UNIQUE INDEX IF NOT EXISTS idx_users_study_sync_token ON users (study_sync_token)"
         );
+        const pgMigrations = [
+          "ALTER TABLE study_goals ADD COLUMN IF NOT EXISTS daily_target_minutes INTEGER",
+          "ALTER TABLE study_goals ADD COLUMN IF NOT EXISTS exam_date TEXT",
+          "ALTER TABLE study_subjects ADD COLUMN IF NOT EXISTS paper_group TEXT",
+          "ALTER TABLE study_subjects ADD COLUMN IF NOT EXISTS target_weight_pct REAL",
+          "ALTER TABLE study_units ADD COLUMN IF NOT EXISTS completed_at TEXT",
+          "ALTER TABLE study_units ADD COLUMN IF NOT EXISTS revision_count INTEGER",
+          "ALTER TABLE study_units ADD COLUMN IF NOT EXISTS last_studied_date TEXT",
+          "ALTER TABLE study_sessions ADD COLUMN IF NOT EXISTS source TEXT",
+          "ALTER TABLE study_sessions ADD COLUMN IF NOT EXISTS activity_type TEXT",
+          "ALTER TABLE study_sessions ADD COLUMN IF NOT EXISTS notes TEXT",
+          "ALTER TABLE study_active_state ADD COLUMN IF NOT EXISTS device_telemetry_json TEXT",
+          "ALTER TABLE study_active_state ADD COLUMN IF NOT EXISTS goal_summaries_json TEXT",
+        ];
+        for (const m of pgMigrations) {
+          await this.pool.query(m);
+        }
       })().catch((err) => {
         this.readyPromise = null;
         throw err;

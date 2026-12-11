@@ -244,6 +244,8 @@ export const SCHEMA_STATEMENTS = [
     device_id TEXT NOT NULL,
     name TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'active',
+    daily_target_minutes INTEGER,
+    exam_date TEXT,
     created_at_epoch INTEGER,
     ended_at_epoch INTEGER,
     updated_at TEXT NOT NULL,
@@ -255,6 +257,8 @@ export const SCHEMA_STATEMENTS = [
     device_id TEXT NOT NULL,
     goal_id TEXT NOT NULL,
     name TEXT NOT NULL,
+    paper_group TEXT,
+    target_weight_pct REAL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
@@ -266,6 +270,9 @@ export const SCHEMA_STATEMENTS = [
     subject_id TEXT NOT NULL,
     name TEXT NOT NULL,
     completed INTEGER NOT NULL DEFAULT 0,
+    completed_at TEXT,
+    revision_count INTEGER,
+    last_studied_date TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
@@ -282,6 +289,9 @@ export const SCHEMA_STATEMENTS = [
     end_time TEXT NOT NULL,
     start_hour INTEGER NOT NULL DEFAULT 0,
     duration_seconds INTEGER NOT NULL DEFAULT 0,
+    source TEXT,
+    activity_type TEXT,
+    notes TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, id)
   )`,
@@ -291,6 +301,8 @@ export const SCHEMA_STATEMENTS = [
     device_id TEXT NOT NULL,
     active_goal_id TEXT,
     timer_json TEXT,
+    device_telemetry_json TEXT,
+    goal_summaries_json TEXT,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (user_id, device_id)
   )`,
