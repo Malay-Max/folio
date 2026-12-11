@@ -1,6 +1,7 @@
 import path from "node:path";
 import matter from "gray-matter";
 import { unified } from "unified";
+import { buildNoteUrl } from "@/lib/note-url";
 import remarkParse from "remark-parse";
 import remarkFrontmatter from "remark-frontmatter";
 import remarkGfm from "remark-gfm";
@@ -204,7 +205,7 @@ function resolveRepoRelativeUrl(
   }
 
   const hashSuffix = hashPart ? `#${hashPart}` : "";
-  return `/r/${encodeURIComponent(repoSlug)}/blob/${encodedSegments}${hashSuffix}`;
+  return `${buildNoteUrl(repoSlug, targetRepoPath)}${hashSuffix}`;
 }
 
 // Custom sanitize schema permitting KaTeX, Shiki colors, Callout <details>, and Mermaid attrs

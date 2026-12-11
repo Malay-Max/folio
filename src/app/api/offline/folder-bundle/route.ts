@@ -19,6 +19,7 @@ import {
 import { extractQuizLinkIds } from "@/lib/db/practice-queries";
 import { readRepoFileSafe } from "@/lib/git/sync";
 import { renderStudyMarkdown } from "@/lib/markdown/render";
+import { buildNoteUrl } from "@/lib/note-url";
 
 const requestSchema = z.object({
   repoSlug: z.string().min(1),
@@ -170,11 +171,7 @@ export async function POST(req: NextRequest) {
     const noteAssets = extractRawAssetUrls(rendered.html);
     for (const a of noteAssets) assetUrlSet.add(a);
 
-    const encodedNotePath = node.path
-      .split("/")
-      .map((s) => encodeURIComponent(s))
-      .join("/");
-    noteRouteUrls.push(`/r/${encodeURIComponent(repo.slug)}/blob/${encodedNotePath}`);
+    noteRouteUrls.push(buildNoteUrl(repo.slug, node.path));
 
     const flatIdx = treeData.flatFiles.findIndex((f) => f.path === node.path);
     const prevNode = flatIdx > 0 ? treeData.flatFiles[flatIdx - 1] : null;

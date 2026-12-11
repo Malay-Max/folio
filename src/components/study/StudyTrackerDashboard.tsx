@@ -196,6 +196,13 @@ function HistoricBarChart({
   );
 }
 
+const TIMEFRAME_LABELS: Record<Timeframe, string> = {
+  day: "Today",
+  week: "Last 7 Days",
+  month: "Last 30 Days",
+  all: "All-Time",
+};
+
 export function StudyTrackerDashboard({
   initialData,
   syncToken,
@@ -204,14 +211,17 @@ export function StudyTrackerDashboard({
   syncToken: string | null;
 }) {
   const [data, setData] = useState<StudyDashboardData>(initialData);
+  const [selectedGoalId, setSelectedGoalId] = useState<string>(
+    () =>
+      initialData.goals.find((g) => g.status === "active")?.id ??
+      initialData.goals[0]?.id ??
+      ""
+  );
   const [timeframe, setTimeframe] = useState<Timeframe>("week");
   const [refreshing, setRefreshing] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [expandedGoals, setExpandedGoals] = useState<Record<string, boolean>>(() => {
-    const first = initialData.goals[0];
-    return first ? { [first.id]: true } : {};
-  });
+  // Subunits minimized by default: user clicks a subject to expand
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
 
   const handleRefresh = async () => {
@@ -219,45 +229,81 @@ export function StudyTrackerDashboard({
     try {
       const res = await fetch("/api/study", { cache: "no-store" });
       if (res.ok) {
-        setData((await res.json()) as StudyDashboardData);
+        const next = (await res.json()) as StudyDashboardData;
+        setData(next);
       }
     } finally {
       setRefreshing(false);
     }
   };
 
-  const dailyMap = useMemo(
-    () =>
-      new Map(
-        data.dailyHistory.map((d) => [
-          d.date,
-          { totalSeconds: d.totalSeconds, sessionsCount: d.sessionsCount },
-        ])
-      ),
-    [data.dailyHistory]
+  const selectedGoal = useMemo(
+    () => data.goals.find((g) => g.id === selectedGoalId) ?? data.goals[0] ?? null,
+    [data.goals, selectedGoalId]
   );
+
+  const todayStr = new Date().toISOString().slice(0, 10);
+  const weekAgoStr = new Date(Date.now() - 7 * 86400 * 1000).toISOString().slice(0, 10);
+  const monthAgoStr = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
+
+  // Sessions scoped strictly to the selected Goal
+  const goalSessions = useMemo(() => {
+    if (!selectedGoal) return [];
+    return data.recentSessions.filter((s) => s.goalId === selectedGoal.id);
+  }, [data.recentSessions, selectedGoal]);
+
+  // Sessions scoped to BOTH selected Goal AND selected Timeframe
+  const timeframeGoalSessions = useMemo(() => {
+    if (timeframe === "day") return goalSessions.filter((s) => s.date === todayStr);
+    if (timeframe === "week") return goalSessions.filter((s) => s.date >= weekAgoStr);
+    if (timeframe === "month") return goalSessions.filter((s) => s.date >= monthAgoStr);
+    return goalSessions;
+  }, [goalSessions, timeframe, todayStr, weekAgoStr, monthAgoStr]);
+
+  const goalWeekSeconds = useMemo(
+    () =>
+      goalSessions
+        .filter((s) => s.date >= weekAgoStr)
+        .reduce((sum, s) => sum + s.durationSeconds, 0),
+    [goalSessions, weekAgoStr]
+  );
+
+  const goalDailyMap = useMemo(() => {
+    const map = new Map<string, { totalSeconds: number; sessionsCount: number }>();
+    for (const s of goalSessions) {
+      const cur = map.get(s.date) || { totalSeconds: 0, sessionsCount: 0 };
+      cur.totalSeconds += s.durationSeconds;
+      cur.sessionsCount += 1;
+      map.set(s.date, cur);
+    }
+    return map;
+  }, [goalSessions]);
 
   const chartBars = useMemo<ChartBar[]>(() => {
     if (timeframe === "day") {
-      return data.hourlyToday.map((sec, hr) => ({
+      const buckets = Array.from({ length: 24 }, () => 0);
+      for (const s of timeframeGoalSessions) {
+        buckets[s.startHour] += s.durationSeconds;
+      }
+      return buckets.map((sec, hr) => ({
         label: `${String(hr).padStart(2, "0")}:00`,
         shortLabel: hr % 4 === 0 ? `${String(hr).padStart(2, "0")}h` : "",
         seconds: sec,
       }));
     }
     if (timeframe === "week") {
-      return buildDateRangeBars(7, dailyMap);
+      return buildDateRangeBars(7, goalDailyMap);
     }
     if (timeframe === "month") {
-      return buildDateRangeBars(30, dailyMap);
+      return buildDateRangeBars(30, goalDailyMap);
     }
     // All-Time aggregated by YYYY-MM
     const monthly = new Map<string, { seconds: number; sessions: number }>();
-    for (const d of data.dailyHistory) {
-      const ym = d.date.slice(0, 7);
+    for (const [date, info] of goalDailyMap.entries()) {
+      const ym = date.slice(0, 7);
       const cur = monthly.get(ym) || { seconds: 0, sessions: 0 };
-      cur.seconds += d.totalSeconds;
-      cur.sessions += d.sessionsCount;
+      cur.seconds += info.totalSeconds;
+      cur.sessions += info.sessionsCount;
       monthly.set(ym, cur);
     }
     return Array.from(monthly.entries())
@@ -268,27 +314,50 @@ export function StudyTrackerDashboard({
         seconds: info.seconds,
         subLabel: `${info.sessions} sessions`,
       }));
-  }, [timeframe, data.hourlyToday, data.dailyHistory, dailyMap]);
+  }, [timeframe, timeframeGoalSessions, goalDailyMap]);
 
-  const primaryDailyTargetSec = useMemo(() => {
-    const activeGoal = data.goals.find((g) => g.dailyTargetMinutes);
-    return activeGoal?.dailyTargetMinutes
-      ? activeGoal.dailyTargetMinutes * 60
-      : null;
-  }, [data.goals]);
+  const scopedHourlyBars = useMemo<ChartBar[]>(() => {
+    const buckets = Array.from({ length: 24 }, () => 0);
+    for (const s of timeframeGoalSessions) {
+      buckets[s.startHour] += s.durationSeconds;
+    }
+    return buckets.map((sec, hr) => ({
+      label: `${String(hr).padStart(2, "0")}:00`,
+      shortLabel: hr % 4 === 0 ? `${String(hr).padStart(2, "0")}h` : "",
+      seconds: sec,
+    }));
+  }, [timeframeGoalSessions]);
 
-  const allTimeHourlyBars = useMemo<ChartBar[]>(
-    () =>
-      data.hourlyAllTime.map((sec, hr) => ({
-        label: `${String(hr).padStart(2, "0")}:00`,
-        shortLabel: hr % 4 === 0 ? `${String(hr).padStart(2, "0")}h` : "",
-        seconds: sec,
-      })),
-    [data.hourlyAllTime]
-  );
+  const scopedActivityBreakdown = useMemo(() => {
+    const map = new Map<string, { seconds: number; count: number }>();
+    for (const s of timeframeGoalSessions) {
+      const key = (s.activityType || "untagged").toLowerCase();
+      const cur = map.get(key) || { seconds: 0, count: 0 };
+      cur.seconds += s.durationSeconds;
+      cur.count += 1;
+      map.set(key, cur);
+    }
+    return Array.from(map.entries())
+      .map(([type, info]) => ({ type, seconds: info.seconds, count: info.count }))
+      .sort((a, b) => b.seconds - a.seconds);
+  }, [timeframeGoalSessions]);
+
+  const primaryDailyTargetSec = selectedGoal?.dailyTargetMinutes
+    ? selectedGoal.dailyTargetMinutes * 60
+    : null;
 
   const telemetry = data.deviceTelemetry;
-  const maxActSec = Math.max(1, ...data.activityBreakdown.map((a) => a.seconds));
+  const maxActSec = Math.max(1, ...scopedActivityBreakdown.map((a) => a.seconds));
+
+  const targetSec = selectedGoal?.dailyTargetMinutes
+    ? selectedGoal.dailyTargetMinutes * 60
+    : 0;
+  const targetPct =
+    targetSec > 0 && selectedGoal
+      ? Math.min(100, Math.round((selectedGoal.todaySeconds / targetSec) * 100))
+      : 0;
+  const targetMet =
+    targetSec > 0 && selectedGoal ? selectedGoal.todaySeconds >= targetSec : false;
 
   return (
     <div className="px-4 md:px-space-lg py-space-md md:py-space-lg flex justify-center">
@@ -385,455 +454,438 @@ export function StudyTrackerDashboard({
           </div>
         )}
 
-        {/* Top KPI Grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-          <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
-            <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Today</div>
-            <div className="text-lg font-bold text-primary tabular-nums">
-              {formatDuration(data.todaySeconds)}
-            </div>
-          </div>
-          <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
-            <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Last 7 Days</div>
-            <div className="text-lg font-bold text-on-surface tabular-nums">
-              {formatDuration(data.weekSeconds)}
-            </div>
-          </div>
-          <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
-            <div className="text-[11px] text-on-surface-variant uppercase font-semibold">All-Time</div>
-            <div className="text-lg font-bold text-on-surface tabular-nums">
-              {formatDuration(data.totalSeconds)}
-            </div>
-          </div>
-          <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
-            <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Kindle Units</div>
-            <div className="text-lg font-bold text-emerald-600 tabular-nums">
-              {data.completedUnits}/{data.totalUnits}
-            </div>
-          </div>
-          <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35 col-span-2 sm:col-span-1">
-            <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Sessions</div>
-            <div className="text-lg font-bold text-on-surface tabular-nums">
-              {data.totalSessions}
-            </div>
-          </div>
-        </div>
-
-        {/* Historic Study Time Chart */}
-        <section id="sec-charts" className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div>
-              <h2 className="font-headline-sm text-on-surface">
-                Historic Study Time
-              </h2>
-              <p className="text-xs text-on-surface-variant">
-                Explore your study distribution by day, week, month, or all-time.
-              </p>
-            </div>
-            <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant/30 text-xs">
-              {(
-                [
-                  { id: "day", label: "Day" },
-                  { id: "week", label: "Week" },
-                  { id: "month", label: "Month" },
-                  { id: "all", label: "All-Time" },
-                ] as const
-              ).map((t) => (
+        {/* Goal Selector Tabs */}
+        {data.goals.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 border-b border-outline-variant/30 pb-3">
+            {data.goals.map((g) => {
+              const active = selectedGoal?.id === g.id;
+              return (
                 <button
-                  key={t.id}
+                  key={g.id}
                   type="button"
-                  onClick={() => setTimeframe(t.id)}
-                  className={`px-3 py-1 rounded-lg font-semibold transition-colors ${
-                    timeframe === t.id
-                      ? "bg-primary text-on-primary"
-                      : "text-on-surface-variant hover:text-on-surface"
+                  onClick={() => setSelectedGoalId(g.id)}
+                  className={`px-3.5 py-2 rounded-xl text-xs font-semibold flex items-center gap-2 transition-colors ${
+                    active
+                      ? "bg-primary text-on-primary shadow-sm"
+                      : "bg-surface-container-low text-on-surface-variant hover:bg-surface-container hover:text-on-surface"
                   }`}
                 >
-                  {t.label}
+                  <span>{g.name}</span>
+                  <span
+                    className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] ${
+                      active
+                        ? "bg-on-primary/20 text-on-primary"
+                        : "bg-surface-container-lowest text-on-surface-variant"
+                    }`}
+                  >
+                    {g.completedUnits}/{g.totalUnits}
+                  </span>
                 </button>
-              ))}
-            </div>
+              );
+            })}
           </div>
+        )}
 
-          <HistoricBarChart
-            bars={chartBars}
-            targetSeconds={timeframe === "week" || timeframe === "month" ? primaryDailyTargetSec : null}
-          />
-        </section>
-
-        {/* Peak Hours & Activity Breakdown */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-2">
-            <h3 className="font-headline-sm text-sm text-on-surface">
-              All-Time Study by Hour
-            </h3>
-            <HistoricBarChart bars={allTimeHourlyBars} />
+        {!selectedGoal ? (
+          <div className="p-8 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 text-center text-sm text-on-surface-variant">
+            No Kindle goals synced yet. Connect your Kindle plugin using <strong>Kindle Setup</strong> above.
           </div>
-
-          <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
-            <h3 className="font-headline-sm text-sm text-on-surface">
-              Activity Breakdown
-            </h3>
-            {data.activityBreakdown.length === 0 ? (
-              <div className="text-xs text-on-surface-variant py-6 text-center">
-                No session activity recorded yet.
+        ) : (
+          <>
+            {/* Goal-Scoped KPI Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
+              <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
+                <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Today</div>
+                <div className="text-lg font-bold text-primary tabular-nums">
+                  {formatDuration(selectedGoal.todaySeconds)}
+                </div>
               </div>
-            ) : (
-              <div className="space-y-2.5">
-                {data.activityBreakdown.map((act) => {
-                  const pct = Math.round((act.seconds / maxActSec) * 100);
+              <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
+                <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Last 7 Days</div>
+                <div className="text-lg font-bold text-on-surface tabular-nums">
+                  {formatDuration(goalWeekSeconds)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
+                <div className="text-[11px] text-on-surface-variant uppercase font-semibold">All-Time</div>
+                <div className="text-lg font-bold text-on-surface tabular-nums">
+                  {formatDuration(selectedGoal.studySeconds)}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35">
+                <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Kindle Units</div>
+                <div className="text-lg font-bold text-emerald-600 tabular-nums">
+                  {selectedGoal.completedUnits}/{selectedGoal.totalUnits}
+                </div>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-container-low/50 border border-outline-variant/35 col-span-2 sm:col-span-1">
+                <div className="text-[11px] text-on-surface-variant uppercase font-semibold">Sessions</div>
+                <div className="text-lg font-bold text-on-surface tabular-nums">
+                  {goalSessions.length}
+                </div>
+              </div>
+            </div>
+
+            {/* Historic Study Time Chart */}
+            <section id="sec-charts" className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-headline-sm text-on-surface">
+                    Historic Study Time — {selectedGoal.name}
+                  </h2>
+                  <p className="text-xs text-on-surface-variant">
+                    Filter charts, study hours, and activity breakdown by timeframe.
+                  </p>
+                </div>
+                <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant/30 text-xs">
+                  {(
+                    [
+                      { id: "day", label: "Day" },
+                      { id: "week", label: "Week" },
+                      { id: "month", label: "Month" },
+                      { id: "all", label: "All-Time" },
+                    ] as const
+                  ).map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => setTimeframe(t.id)}
+                      className={`px-3 py-1 rounded-lg font-semibold transition-colors ${
+                        timeframe === t.id
+                          ? "bg-primary text-on-primary"
+                          : "text-on-surface-variant hover:text-on-surface"
+                      }`}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <HistoricBarChart
+                bars={chartBars}
+                targetSeconds={timeframe === "week" || timeframe === "month" ? primaryDailyTargetSec : null}
+              />
+            </section>
+
+            {/* Scoped Study by Hour & Activity Breakdown */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-2">
+                <h3 className="font-headline-sm text-sm text-on-surface">
+                  Study by Hour ({TIMEFRAME_LABELS[timeframe]})
+                </h3>
+                <HistoricBarChart bars={scopedHourlyBars} />
+              </div>
+
+              <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
+                <h3 className="font-headline-sm text-sm text-on-surface">
+                  Activity Breakdown ({TIMEFRAME_LABELS[timeframe]})
+                </h3>
+                {scopedActivityBreakdown.length === 0 ? (
+                  <div className="text-xs text-on-surface-variant py-6 text-center">
+                    No sessions recorded in this timeframe.
+                  </div>
+                ) : (
+                  <div className="space-y-2.5">
+                    {scopedActivityBreakdown.map((act) => {
+                      const pct = Math.round((act.seconds / maxActSec) * 100);
+                      return (
+                        <div key={act.type} className="space-y-1 text-xs">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold uppercase text-on-surface">
+                              {act.type}
+                            </span>
+                            <span className="font-mono text-on-surface-variant tabular-nums">
+                              {formatDuration(act.seconds)} ({act.count}×)
+                            </span>
+                          </div>
+                          <div className="h-2 rounded-full bg-surface-container overflow-hidden">
+                            <div
+                              className="h-full rounded-full bg-primary"
+                              style={{ width: `${pct}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {/* Selected Goal Planning, Paper Weightage, & Subjects/Units */}
+            <section id="sec-goals" className="space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="font-headline-sm text-on-surface">
+                  Subjects &amp; Units ({selectedGoal.subjects.length})
+                </h2>
+                {selectedGoal.summary.daysLeft !== null && (
+                  <span className="px-2 py-0.5 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-mono font-semibold">
+                    {selectedGoal.summary.daysLeft >= 0
+                      ? `${selectedGoal.summary.daysLeft}d left`
+                      : "Exam passed"}
+                  </span>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                {selectedGoal.dailyTargetMinutes ? (
+                  <div className="p-3 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 space-y-1.5 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-semibold text-on-surface">
+                        Daily Target ({selectedGoal.dailyTargetMinutes}m)
+                      </span>
+                      <span
+                        className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
+                          targetMet
+                            ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                            : "bg-surface-container text-on-surface-variant"
+                        }`}
+                      >
+                        {targetMet
+                          ? "Target Met"
+                          : `${formatDuration(selectedGoal.todaySeconds)} (${targetPct}%)`}
+                      </span>
+                    </div>
+                    <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
+                      <div
+                        className={`h-full rounded-full transition-all ${
+                          targetMet ? "bg-emerald-500" : "bg-primary"
+                        }`}
+                        style={{ width: `${targetPct}%` }}
+                      />
+                    </div>
+                  </div>
+                ) : null}
+
+                <div className="p-3 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-on-surface-variant tabular-nums">
+                  <span>
+                    Streak:{" "}
+                    <strong className="text-on-surface">
+                      {selectedGoal.summary.currentStreakDays}d
+                    </strong>{" "}
+                    (Best {selectedGoal.summary.bestStreakDays}d)
+                  </span>
+                  {selectedGoal.summary.peakHour !== null && (
+                    <span>
+                      Peak:{" "}
+                      <strong className="text-on-surface">
+                        {String(selectedGoal.summary.peakHour).padStart(2, "0")}:00
+                      </strong>
+                    </span>
+                  )}
+                  <span>
+                    Avg:{" "}
+                    <strong className="text-on-surface">
+                      {formatDuration(selectedGoal.summary.avgSessionSeconds)}
+                    </strong>
+                  </span>
+                  <span>
+                    Best Day:{" "}
+                    <strong className="text-on-surface">
+                      {formatDuration(selectedGoal.summary.bestDaySeconds)}
+                    </strong>
+                  </span>
+                  {selectedGoal.summary.requiredUnitsPerDay !== null && (
+                    <span>
+                      Pace:{" "}
+                      <strong className="text-primary">
+                        {selectedGoal.summary.requiredUnitsPerDay} u/day
+                      </strong>
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {selectedGoal.paperGroups.length > 0 && (
+                <div className="p-3 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 space-y-1.5">
+                  <div className="text-[11px] font-semibold uppercase text-on-surface-variant">
+                    Paper Weightage (Actual vs Target)
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    {selectedGoal.paperGroups.map((pg) => (
+                      <div key={pg.name} className="space-y-1 text-xs">
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="font-medium text-on-surface truncate">
+                            {pg.name}
+                          </span>
+                          <span className="font-mono text-[11px] text-on-surface-variant shrink-0">
+                            {pg.actualPct}%
+                            {pg.targetWeightPct !== null
+                              ? ` / ${pg.targetWeightPct}%`
+                              : ""}
+                          </span>
+                        </div>
+                        <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
+                          <div
+                            className="h-full rounded-full bg-primary"
+                            style={{ width: `${Math.min(100, pg.actualPct)}%` }}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="space-y-2">
+                {selectedGoal.subjects.map((subj) => {
+                  const subjOpen = Boolean(expandedSubjects[subj.id]);
                   return (
-                    <div key={act.type} className="space-y-1 text-xs">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="font-semibold uppercase text-on-surface">
-                          {act.type}
-                        </span>
-                        <span className="font-mono text-on-surface-variant tabular-nums">
-                          {formatDuration(act.seconds)} ({act.count}×)
-                        </span>
-                      </div>
-                      <div className="h-2 rounded-full bg-surface-container overflow-hidden">
-                        <div
-                          className="h-full rounded-full bg-primary"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
+                    <div
+                      key={subj.id}
+                      className="rounded-xl bg-surface-container-low/40 border border-outline-variant/35 overflow-hidden"
+                    >
+                      <button
+                        type="button"
+                        aria-expanded={subjOpen}
+                        onClick={() =>
+                          setExpandedSubjects((prev) => ({
+                            ...prev,
+                            [subj.id]: !subjOpen,
+                          }))
+                        }
+                        className="w-full px-3.5 py-2.5 flex items-center justify-between gap-2 text-left text-xs hover:bg-surface-container-low transition-colors"
+                      >
+                        <div className="flex items-center gap-1.5 min-w-0">
+                          <span className="material-symbols-outlined text-[17px] text-on-surface-variant shrink-0">
+                            {subjOpen ? "expand_more" : "chevron_right"}
+                          </span>
+                          <span className="font-semibold text-sm text-on-surface truncate">
+                            {subj.name}
+                          </span>
+                          {subj.paperGroup && (
+                            <span className="px-1.5 py-0.5 rounded bg-surface-container text-[10px] text-on-surface-variant shrink-0">
+                              {subj.paperGroup}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
+                          <span className="text-emerald-600 font-medium">
+                            {subj.completedUnits}/{subj.totalUnits}
+                          </span>
+                          <span className="font-mono font-semibold text-on-surface">
+                            {formatDuration(subj.studySeconds)}
+                          </span>
+                        </div>
+                      </button>
+
+                      {subjOpen && subj.units.length > 0 && (
+                        <div className="px-3.5 pb-3 pt-1 space-y-1 border-t border-outline-variant/25">
+                          {subj.units.map((u) => {
+                            const daysAgo = daysSinceIso(u.lastStudiedDate);
+                            const isOverdue = !u.completed && daysAgo !== null && daysAgo > 7;
+                            const isUntouched = !u.completed && u.studySeconds === 0;
+                            return (
+                              <div
+                                key={u.id}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-surface-container-lowest text-xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span
+                                    className={`material-symbols-outlined text-[15px] shrink-0 ${
+                                      u.completed ? "text-emerald-600" : "text-outline"
+                                    }`}
+                                    style={
+                                      u.completed
+                                        ? { fontVariationSettings: "'FILL' 1" }
+                                        : undefined
+                                    }
+                                  >
+                                    {u.completed ? "check_circle" : "radio_button_unchecked"}
+                                  </span>
+                                  <span
+                                    className={`truncate ${
+                                      u.completed
+                                        ? "text-on-surface font-medium"
+                                        : "text-on-surface-variant"
+                                    }`}
+                                  >
+                                    {u.name}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
+                                  {isOverdue && (
+                                    <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
+                                      {daysAgo}d ago
+                                    </span>
+                                  )}
+                                  {isUntouched && (
+                                    <span className="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px]">
+                                      Untouched
+                                    </span>
+                                  )}
+                                  {u.revisionCount > 0 && (
+                                    <span className="text-[10px] font-mono text-on-surface-variant">
+                                      {u.revisionCount}×
+                                    </span>
+                                  )}
+                                  <span className="font-mono text-[11px] text-on-surface-variant">
+                                    {formatDuration(u.studySeconds)}
+                                  </span>
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
-            )}
-          </div>
-        </div>
+            </section>
 
-        {/* Goals -> Subjects -> Units */}
-        <section id="sec-goals" className="space-y-3">
-          <h2 className="font-headline-sm text-on-surface">
-            Goals, Subjects &amp; Units ({data.goals.length})
-          </h2>
-          {data.goals.length === 0 ? (
-            <div className="p-6 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 text-center text-xs text-on-surface-variant">
-              No Kindle goals or units synced yet.
-            </div>
-          ) : (
-            <div className="space-y-2.5">
-              {data.goals.map((goal) => {
-                const goalOpen = Boolean(expandedGoals[goal.id]);
-                const targetSec = goal.dailyTargetMinutes ? goal.dailyTargetMinutes * 60 : 0;
-                const targetPct = targetSec > 0 ? Math.min(100, Math.round((goal.todaySeconds / targetSec) * 100)) : 0;
-                const targetMet = targetSec > 0 && goal.todaySeconds >= targetSec;
-
-                return (
-                  <div
-                    key={goal.id}
-                    className="rounded-xl bg-surface-container-low/40 border border-outline-variant/40 overflow-hidden"
-                  >
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setExpandedGoals((prev) => ({
-                          ...prev,
-                          [goal.id]: !goalOpen,
-                        }))
-                      }
-                      className="w-full px-4 py-3 flex flex-wrap items-center justify-between gap-2 text-left hover:bg-surface-container-low transition-colors"
-                    >
-                      <div className="flex items-center gap-2 min-w-0">
-                        <span className="material-symbols-outlined text-[18px] text-on-surface-variant shrink-0">
-                          {goalOpen ? "expand_more" : "chevron_right"}
-                        </span>
-                        <span className="font-semibold text-sm text-on-surface truncate">
-                          {goal.name}
-                        </span>
-                        <span className="px-1.5 py-0.5 rounded bg-surface-container text-[10px] font-mono uppercase text-on-surface-variant shrink-0">
-                          {goal.status}
-                        </span>
-                        {goal.summary.daysLeft !== null && (
-                          <span className="px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed text-[10px] font-mono font-semibold shrink-0">
-                            {goal.summary.daysLeft >= 0
-                              ? `${goal.summary.daysLeft}d left`
-                              : "Exam passed"}
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 text-xs shrink-0 tabular-nums">
-                        <span className="text-emerald-600 font-medium">
-                          {goal.completedUnits}/{goal.totalUnits} ({goal.summary.completionPct}%)
-                        </span>
-                        <span className="font-mono font-semibold text-primary">
-                          {formatDuration(goal.studySeconds)}
-                        </span>
-                      </div>
-                    </button>
-
-                    {goalOpen && (
-                      <div className="px-4 pb-4 pt-2 space-y-3 border-t border-outline-variant/25">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                          {goal.dailyTargetMinutes ? (
-                            <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 space-y-1.5 text-xs">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-semibold text-on-surface">
-                                  Daily Target ({goal.dailyTargetMinutes}m)
-                                </span>
-                                <span
-                                  className={`px-1.5 py-0.5 rounded text-[10px] font-semibold ${
-                                    targetMet
-                                      ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                                      : "bg-surface-container text-on-surface-variant"
-                                  }`}
-                                >
-                                  {targetMet
-                                    ? "Target Met"
-                                    : `${formatDuration(goal.todaySeconds)} (${targetPct}%)`}
-                                </span>
-                              </div>
-                              <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
-                                <div
-                                  className={`h-full rounded-full transition-all ${
-                                    targetMet ? "bg-emerald-500" : "bg-primary"
-                                  }`}
-                                  style={{ width: `${targetPct}%` }}
-                                />
-                              </div>
-                            </div>
-                          ) : null}
-
-                          <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-on-surface-variant tabular-nums">
-                            <span>
-                              Streak:{" "}
-                              <strong className="text-on-surface">
-                                {goal.summary.currentStreakDays}d
-                              </strong>{" "}
-                              (Best {goal.summary.bestStreakDays}d)
-                            </span>
-                            {goal.summary.peakHour !== null && (
-                              <span>
-                                Peak:{" "}
-                                <strong className="text-on-surface">
-                                  {String(goal.summary.peakHour).padStart(2, "0")}:00
-                                </strong>
-                              </span>
-                            )}
-                            <span>
-                              Avg:{" "}
-                              <strong className="text-on-surface">
-                                {formatDuration(goal.summary.avgSessionSeconds)}
-                              </strong>
-                            </span>
-                            <span>
-                              Best Day:{" "}
-                              <strong className="text-on-surface">
-                                {formatDuration(goal.summary.bestDaySeconds)}
-                              </strong>
-                            </span>
-                            {goal.summary.requiredUnitsPerDay !== null && (
-                              <span>
-                                Pace:{" "}
-                                <strong className="text-primary">
-                                  {goal.summary.requiredUnitsPerDay} u/day
-                                </strong>
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {goal.paperGroups.length > 0 && (
-                          <div className="p-2.5 rounded-lg bg-surface-container-lowest border border-outline-variant/25 space-y-1.5">
-                            <div className="text-[11px] font-semibold uppercase text-on-surface-variant">
-                              Paper Weightage (Actual vs Target)
-                            </div>
-                            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                              {goal.paperGroups.map((pg) => (
-                                <div key={pg.name} className="space-y-1 text-xs">
-                                  <div className="flex items-center justify-between gap-2">
-                                    <span className="font-medium text-on-surface truncate">
-                                      {pg.name}
-                                    </span>
-                                    <span className="font-mono text-[11px] text-on-surface-variant shrink-0">
-                                      {pg.actualPct}%
-                                      {pg.targetWeightPct !== null
-                                        ? ` / ${pg.targetWeightPct}%`
-                                        : ""}
-                                    </span>
-                                  </div>
-                                  <div className="h-1.5 rounded-full bg-surface-container overflow-hidden">
-                                    <div
-                                      className="h-full rounded-full bg-primary"
-                                      style={{ width: `${Math.min(100, pg.actualPct)}%` }}
-                                    />
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          </div>
-                        )}
-
-                        {goal.subjects.map((subj) => {
-                          const subjOpen = expandedSubjects[subj.id] ?? true;
-                          return (
-                            <div
-                              key={subj.id}
-                              className="rounded-lg bg-surface-container-lowest border border-outline-variant/25"
-                            >
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  setExpandedSubjects((prev) => ({
-                                    ...prev,
-                                    [subj.id]: !subjOpen,
-                                  }))
-                                }
-                                className="w-full px-3 py-2 flex items-center justify-between gap-2 text-left text-xs"
-                              >
-                                <div className="flex items-center gap-1.5 min-w-0">
-                                  <span className="material-symbols-outlined text-[16px] text-on-surface-variant shrink-0">
-                                    {subjOpen ? "expand_more" : "chevron_right"}
-                                  </span>
-                                  <span className="font-semibold text-on-surface truncate">
-                                    {subj.name}
-                                  </span>
-                                  {subj.paperGroup && (
-                                    <span className="px-1.5 py-0.5 rounded bg-surface-container text-[10px] text-on-surface-variant shrink-0">
-                                      {subj.paperGroup}
-                                    </span>
-                                  )}
-                                </div>
-                                <div className="flex items-center gap-2.5 shrink-0 tabular-nums">
-                                  <span className="text-on-surface-variant">
-                                    {subj.completedUnits}/{subj.totalUnits}
-                                  </span>
-                                  <span className="font-mono font-semibold text-on-surface">
-                                    {formatDuration(subj.studySeconds)}
-                                  </span>
-                                </div>
-                              </button>
-
-                              {subjOpen && subj.units.length > 0 && (
-                                <div className="px-3 pb-2 space-y-1">
-                                  {subj.units.map((u) => {
-                                    const daysAgo = daysSinceIso(u.lastStudiedDate);
-                                    const isOverdue = !u.completed && daysAgo !== null && daysAgo > 7;
-                                    const isUntouched = !u.completed && u.studySeconds === 0;
-                                    return (
-                                      <div
-                                        key={u.id}
-                                        className="flex items-center justify-between gap-2 px-2 py-1 rounded bg-surface-container-low/60 text-xs"
-                                      >
-                                        <div className="flex items-center gap-2 min-w-0">
-                                          <span
-                                            className={`material-symbols-outlined text-[15px] shrink-0 ${
-                                              u.completed
-                                                ? "text-emerald-600"
-                                                : "text-outline"
-                                            }`}
-                                            style={
-                                              u.completed
-                                                ? { fontVariationSettings: "'FILL' 1" }
-                                                : undefined
-                                            }
-                                          >
-                                            {u.completed
-                                              ? "check_circle"
-                                              : "radio_button_unchecked"}
-                                          </span>
-                                          <span
-                                            className={`truncate ${
-                                              u.completed
-                                                ? "text-on-surface font-medium"
-                                                : "text-on-surface-variant"
-                                            }`}
-                                          >
-                                            {u.name}
-                                          </span>
-                                        </div>
-                                        <div className="flex items-center gap-1.5 shrink-0 tabular-nums">
-                                          {isOverdue && (
-                                            <span className="px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-medium">
-                                              {daysAgo}d ago
-                                            </span>
-                                          )}
-                                          {isUntouched && (
-                                            <span className="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px]">
-                                              Untouched
-                                            </span>
-                                          )}
-                                          {u.revisionCount > 0 && (
-                                            <span className="text-[10px] font-mono text-on-surface-variant">
-                                              {u.revisionCount}×
-                                            </span>
-                                          )}
-                                          <span className="font-mono text-[11px] text-on-surface-variant">
-                                            {formatDuration(u.studySeconds)}
-                                          </span>
-                                        </div>
-                                      </div>
-                                    );
-                                  })}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </section>
-
-        {/* Session History */}
-        <section id="sec-sessions" className="space-y-3">
-          <h2 className="font-headline-sm text-on-surface">
-            Session History ({data.totalSessions})
-          </h2>
-          {data.recentSessions.length === 0 ? (
-            <div className="p-6 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 text-center text-xs text-on-surface-variant">
-              No study sessions recorded yet.
-            </div>
-          ) : (
-            <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
-              {data.recentSessions.map((sess) => (
-                <div
-                  key={sess.id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-container-low/40 border border-outline-variant/30 text-xs"
-                >
-                  <div className="min-w-0 space-y-0.5">
-                    <div className="font-semibold text-on-surface truncate">
-                      {[sess.goalName, sess.subjectName, sess.unitName]
-                        .filter(Boolean)
-                        .join(" → ")}
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-on-surface-variant font-mono">
-                      <span>
-                        {sess.date} • {sess.startTime}–{sess.endTime}
-                      </span>
-                      {sess.activityType && (
-                        <span className="px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-sans font-semibold text-[10px] uppercase">
-                          {sess.activityType}
-                        </span>
-                      )}
-                      {sess.source && (
-                        <span className="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-sans text-[10px]">
-                          {sess.source}
-                        </span>
-                      )}
-                    </div>
-                    {sess.notes && (
-                      <div className="text-[11px] text-on-surface-variant italic truncate">
-                        {sess.notes}
-                      </div>
-                    )}
-                  </div>
-                  <span className="font-mono font-semibold text-primary shrink-0 tabular-nums">
-                    {formatDuration(sess.durationSeconds)}
-                  </span>
+            {/* Goal-Scoped Session History */}
+            <section id="sec-sessions" className="space-y-3">
+              <h2 className="font-headline-sm text-on-surface">
+                Session History — {selectedGoal.name} ({goalSessions.length})
+              </h2>
+              {goalSessions.length === 0 ? (
+                <div className="p-6 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 text-center text-xs text-on-surface-variant">
+                  No study sessions recorded for this goal yet.
                 </div>
-              ))}
-            </div>
-          )}
-        </section>
+              ) : (
+                <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
+                  {goalSessions.map((sess) => (
+                    <div
+                      key={sess.id}
+                      className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-container-low/40 border border-outline-variant/30 text-xs"
+                    >
+                      <div className="min-w-0 space-y-0.5">
+                        <div className="font-semibold text-on-surface truncate">
+                          {[sess.subjectName, sess.unitName].filter(Boolean).join(" → ")}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-on-surface-variant font-mono">
+                          <span>
+                            {sess.date} • {sess.startTime}–{sess.endTime}
+                          </span>
+                          {sess.activityType && (
+                            <span className="px-1.5 py-0.5 rounded bg-primary-fixed text-on-primary-fixed font-sans font-semibold text-[10px] uppercase">
+                              {sess.activityType}
+                            </span>
+                          )}
+                          {sess.source && (
+                            <span className="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant font-sans text-[10px]">
+                              {sess.source}
+                            </span>
+                          )}
+                        </div>
+                        {sess.notes && (
+                          <div className="text-[11px] text-on-surface-variant italic truncate">
+                            {sess.notes}
+                          </div>
+                        )}
+                      </div>
+                      <span className="font-mono font-semibold text-primary shrink-0 tabular-nums">
+                        {formatDuration(sess.durationSeconds)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+          </>
+        )}
       </div>
     </div>
   );

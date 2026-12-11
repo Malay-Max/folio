@@ -1,8 +1,15 @@
 import crypto from "node:crypto";
 import { getDb, type DbClient } from "@/lib/db";
 
+const TOKEN_ALPHABET = "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz";
+
 export function generateStudySyncToken(): string {
-  return `folio_sync_${crypto.randomBytes(24).toString("hex")}`;
+  const bytes = crypto.randomBytes(10);
+  let out = "fl_";
+  for (let i = 0; i < 10; i++) {
+    out += TOKEN_ALPHABET[bytes[i] % TOKEN_ALPHABET.length];
+  }
+  return out;
 }
 
 export interface StudySyncAuthUser {

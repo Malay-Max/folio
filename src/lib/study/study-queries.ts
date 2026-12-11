@@ -529,12 +529,14 @@ export interface StudyGoalView {
 
 export interface StudySessionView {
   id: string;
+  goalId: string;
   goalName: string;
   subjectName: string;
   unitName: string | null;
   date: string;
   startTime: string;
   endTime: string;
+  startHour: number;
   durationSeconds: number;
   source: string | null;
   activityType: string | null;
@@ -978,14 +980,16 @@ export async function getUserStudyDashboardData(
     }
   }
 
-  const recentSessions: StudySessionView[] = sessions.slice(0, 200).map((s) => ({
+  const recentSessions: StudySessionView[] = sessions.slice(0, 500).map((s) => ({
     id: s.id,
+    goalId: s.goal_id,
     goalName: goalNameMap.get(s.goal_id) || s.goal_id,
     subjectName: subjectNameMap.get(s.subject_id) || s.subject_id,
     unitName: s.unit_id ? unitNameMap.get(s.unit_id) || s.unit_id : null,
     date: s.date,
     startTime: s.start_time,
     endTime: s.end_time,
+    startHour: Math.min(23, Math.max(0, Number(s.start_hour) || 0)),
     durationSeconds: Number(s.duration_seconds) || 0,
     source: s.source ?? null,
     activityType: s.activity_type ?? null,

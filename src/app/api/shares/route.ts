@@ -6,7 +6,19 @@ import { getDb } from "@/lib/db";
 import { getCurrentUser, isAdminRole, toPrincipalContext } from "@/lib/auth/session";
 import { getAccessRulesForRepo, getRepositoryBySlug } from "@/lib/db/queries";
 import { evaluatePathAccess } from "@/lib/acl/engine";
-import { hashPassword, hashToken, randomToken } from "@/lib/crypto";
+import { hashPassword, hashToken } from "@/lib/crypto";
+
+const SHORT_CODE_ALPHABET =
+  "23456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz";
+
+function randomShortCode(length = 10): string {
+  const bytes = crypto.randomBytes(length);
+  let out = "";
+  for (let i = 0; i < length; i++) {
+    out += SHORT_CODE_ALPHABET[bytes[i] % SHORT_CODE_ALPHABET.length];
+  }
+  return out;
+}
 
 const createShareSchema = z.object({
   repoSlug: z.string().min(1),
@@ -102,7 +114,7 @@ export async function POST(req: NextRequest) {
   }
 
   const id = crypto.randomUUID();
-  const rawToken = randomToken(24);
+  const rawToken = randomShortCode(10);
   const tokenHash = hashToken(rawToken);
   const trimmedPwd = parsed.data.password?.trim();
   const passwordHash = trimmedPwd ? hashPassword(trimmedPwd) : null;
@@ -133,7 +145,7 @@ export async function POST(req: NextRequest) {
     share: {
       id,
       token: rawToken,
-      sharePath: `/share/${rawToken}`,
+      sharePath: `/s/${rawToken}`,
       hasPassword: Boolean(passwordHash),
       expiresAt,
       viewCount: 0,

@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { buildNoteUrl } from "@/lib/note-url";
 
 export interface BookmarkEntry {
   repositoryId: string;
@@ -114,11 +115,7 @@ export function BookmarksClient({
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-space-sm">
           {filtered.map((bm) => {
-            const encoded = bm.path
-              .split("/")
-              .map((s) => encodeURIComponent(s))
-              .join("/");
-            const href = `/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`;
+            const href = buildNoteUrl(bm.repoSlug, bm.path);
             return (
               <article
                 key={`${bm.repositoryId}-${bm.path}`}

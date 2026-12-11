@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { renderStudyMarkdown } from "@/lib/markdown/render";
+import { buildNoteUrl } from "@/lib/note-url";
 import {
   decryptSecret,
   encryptSecret,
@@ -55,7 +56,7 @@ See [Vector Spaces](./01-vector-spaces.md) and ![Diagram](../assets/fig.svg).
     expect(res.html).toContain("<details");
     expect(res.html).toContain('data-callout="question"');
     expect(res.html).toContain(
-      "/r/oxford-cs-vault/blob/01-Mathematics/01-vector-spaces.md"
+      buildNoteUrl("oxford-cs-vault", "01-Mathematics/01-vector-spaces.md")
     );
     expect(res.html).toContain(
       "/api/repos/oxford-cs-vault/raw?path=assets%2Ffig.svg"

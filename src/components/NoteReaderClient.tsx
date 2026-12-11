@@ -9,6 +9,7 @@ import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
 import { NoteShareModal } from "./NoteShareModal";
 import { enqueueSyncAction } from "@/lib/offline/offline-store";
 import { useOnlineStatus } from "@/lib/offline/use-online-status";
+import { buildNoteUrl } from "@/lib/note-url";
 import type {
   HeadingItem,
   RepositoryRecord,
@@ -646,10 +647,7 @@ export function NoteReaderClient({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-space-md">
                 {note.prevNote ? (
                   <Link
-                    href={`/r/${encodeURIComponent(note.repository.slug)}/blob/${note.prevNote.path
-                      .split("/")
-                      .map((s) => encodeURIComponent(s))
-                      .join("/")}`}
+                    href={buildNoteUrl(note.repository.slug, note.prevNote.path)}
                     className="p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container transition-all group flex flex-col items-start text-left shadow-sm"
                   >
                     <span className="font-ui-label-sm text-on-surface-variant flex items-center gap-1 group-hover:text-primary">
@@ -668,10 +666,7 @@ export function NoteReaderClient({
 
                 {note.nextNote && (
                   <Link
-                    href={`/r/${encodeURIComponent(note.repository.slug)}/blob/${note.nextNote.path
-                      .split("/")
-                      .map((s) => encodeURIComponent(s))
-                      .join("/")}`}
+                    href={buildNoteUrl(note.repository.slug, note.nextNote.path)}
                     className="p-space-md rounded-xl bg-surface-container-low hover:bg-surface-container transition-all group flex flex-col items-end text-right shadow-sm"
                   >
                     <span className="font-ui-label-sm text-on-surface-variant flex items-center gap-1 group-hover:text-primary">

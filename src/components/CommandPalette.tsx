@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
+import { buildNoteUrl } from "@/lib/note-url";
 import Link from "next/link";
 
 interface SearchHit {
@@ -74,12 +75,8 @@ export function CommandPalette({
       } else if (e.key === "Enter" && results[activeIdx]) {
         e.preventDefault();
         const hit = results[activeIdx];
-        const encoded = hit.path
-          .split("/")
-          .map((s) => encodeURIComponent(s))
-          .join("/");
         onClose();
-        router.push(`/r/${encodeURIComponent(hit.repoSlug)}/blob/${encoded}`);
+        router.push(buildNoteUrl(hit.repoSlug, hit.path));
       }
     };
     window.addEventListener("keydown", onKey);
@@ -130,11 +127,7 @@ export function CommandPalette({
           )}
           {!loading &&
             results.map((hit, idx) => {
-              const encoded = hit.path
-                .split("/")
-                .map((s) => encodeURIComponent(s))
-                .join("/");
-              const href = `/r/${encodeURIComponent(hit.repoSlug)}/blob/${encoded}`;
+              const href = buildNoteUrl(hit.repoSlug, hit.path);
               const isSelected = idx === activeIdx;
               return (
                 <Link

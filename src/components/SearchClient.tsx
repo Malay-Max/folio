@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
+import { buildNoteUrl } from "@/lib/note-url";
 
 export interface SearchHitItem {
   repositoryId: string;
@@ -148,11 +149,7 @@ export function SearchClient({
 
       <div className="flex flex-col gap-space-sm">
         {filtered.map((item) => {
-          const encoded = item.path
-            .split("/")
-            .map((s) => encodeURIComponent(s))
-            .join("/");
-          const href = `/r/${encodeURIComponent(item.repoSlug)}/blob/${encoded}`;
+          const href = buildNoteUrl(item.repoSlug, item.path);
           return (
             <Link
               key={`${item.repositoryId}-${item.path}`}

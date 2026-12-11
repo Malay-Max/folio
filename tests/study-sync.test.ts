@@ -36,7 +36,8 @@ describe("Kindle Study Sync Auth", () => {
     const enabledToken = generateStudySyncToken();
     const disabledToken = generateStudySyncToken();
 
-    expect(enabledToken.startsWith("folio_sync_")).toBe(true);
+    expect(enabledToken.startsWith("fl_")).toBe(true);
+    expect(enabledToken.length).toBe(13);
     expect(enabledToken).not.toBe(disabledToken);
 
     await seedTestUser(db, {

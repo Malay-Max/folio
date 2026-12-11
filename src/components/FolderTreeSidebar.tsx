@@ -14,6 +14,7 @@ import {
   removeFolderOfflineCache,
 } from "@/lib/offline/offline-store";
 import { useOnlineStatus } from "@/lib/offline/use-online-status";
+import { buildNoteUrl } from "@/lib/note-url";
 
 interface BookmarkItem {
   repositoryId: string;
@@ -113,13 +114,9 @@ function TreeBranch({
     const isPending = pendingPath === node.path && !isActive;
     const prog = progressMap[node.path];
     const masteryPct = prog?.quizScorePct ?? null;
-    const encoded = node.path
-      .split("/")
-      .map((s) => encodeURIComponent(s))
-      .join("/");
     const isCachedOffline = Boolean(offlineNotesMap[node.path]);
     const isDisabledOffline = !isOnline && !isCachedOffline;
-    const href = `/r/${encodeURIComponent(repoSlug)}/blob/${encoded}`;
+    const href = buildNoteUrl(repoSlug, node.path);
 
     const fileContent = (
       <>
@@ -713,14 +710,10 @@ export function FolderTreeSidebar({
             </div>
             <div className="space-y-0.5">
               {localBookmarks.slice(0, 5).map((bm) => {
-                const encoded = bm.path
-                  .split("/")
-                  .map((s) => encodeURIComponent(s))
-                  .join("/");
                 const bmCached =
                   bm.repoSlug === activeRepo?.slug && Boolean(offlineNotesMap[bm.path]);
                 const bmDisabled = !isOnline && !bmCached;
-                const bmHref = `/r/${encodeURIComponent(bm.repoSlug)}/blob/${encoded}`;
+                const bmHref = buildNoteUrl(bm.repoSlug, bm.path);
 
                 if (bmDisabled) {
                   return (

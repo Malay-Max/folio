@@ -20,6 +20,7 @@ import { GroupLeaderboardCard } from "@/components/GroupLeaderboardCard";
 import { PracticeLaunchpad } from "@/components/practice/PracticeLaunchpad";
 import { StudyBanner } from "@/components/study/StudyBanner";
 import { KindleStudySection } from "@/components/study/KindleStudySection";
+import { buildNoteUrl } from "@/lib/note-url";
 
 export const dynamic = "force-dynamic";
 
@@ -243,10 +244,7 @@ export default async function HomePage() {
                   )}
                 </div>
                 <Link
-                  href={`/r/${encodeURIComponent(heroTarget.repoSlug)}/blob/${heroTarget.path
-                    .split("/")
-                    .map((s) => encodeURIComponent(s))
-                    .join("/")}${heroTarget.lastHeadingId ? `#${encodeURIComponent(heroTarget.lastHeadingId)}` : ""}`}
+                  href={`${buildNoteUrl(heroTarget.repoSlug, heroTarget.path)}${heroTarget.lastHeadingId ? `#${encodeURIComponent(heroTarget.lastHeadingId)}` : ""}`}
                   className="px-space-md py-space-sm rounded-lg bg-primary hover:bg-primary-container text-on-primary font-ui-label-md text-ui-label-md flex items-center gap-space-xs shadow-sm transition-colors"
                 >
                   <span>
@@ -293,10 +291,7 @@ export default async function HomePage() {
                 {reviewDue.map((item) => (
                   <Link
                     key={`${item.repositoryId}:${item.path}`}
-                    href={`/r/${encodeURIComponent(item.repoSlug)}/blob/${item.path
-                      .split("/")
-                      .map((s) => encodeURIComponent(s))
-                      .join("/")}`}
+                    href={buildNoteUrl(item.repoSlug, item.path)}
                     className="bg-surface-container-lowest rounded-xl p-space-md shadow-sm border border-outline-variant/40 hover:border-primary/40 flex items-center justify-between gap-space-sm transition-colors"
                   >
                     <div className="min-w-0 flex-1 space-y-1">
