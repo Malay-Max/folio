@@ -6,6 +6,7 @@ import { getDb } from "./index";
 import { hashPassword } from "@/lib/crypto";
 import { DEFAULT_IGNORE_GLOBS, syncRepository } from "@/lib/git/sync";
 import { ensureQuizSeedLoaded } from "./quiz-queries";
+import { backfillQuestionBankMetadata } from "./quiz-backfill";
 import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -389,6 +390,7 @@ export async function ensureBootstrapped(): Promise<void> {
           await syncRepository(seedRepo.id, "SEED");
         }
       }
+      await backfillQuestionBankMetadata();
       return;
     }
 
@@ -601,6 +603,7 @@ export async function ensureBootstrapped(): Promise<void> {
         now,
       ]
     );
+    await backfillQuestionBankMetadata();
   })().catch((err) => {
     bootstrapPromise = null;
     throw err;

@@ -602,7 +602,7 @@ export function NoteReaderClient({
           {/* Rendered Markdown Study Content */}
           <MarkdownRenderer html={note.html} calloutToggleSignal={calloutSignal} />
 
-          {/* Embedded Folio Practice Quiz */}
+          {/* Embedded Folio Practice Quizzes (supports multi-quiz blocks + legacy frontmatter) */}
           {(() => {
             const toIdArray = (val: unknown): string[] => {
               if (Array.isArray(val)) {
@@ -616,6 +616,56 @@ export function NoteReaderClient({
               }
               return [];
             };
+
+            const rawQuizzes = Array.isArray(note.frontmatter.quizzes)
+              ? note.frontmatter.quizzes
+              : [];
+
+            if (rawQuizzes.length > 0) {
+              return (
+                <div className="space-y-4">
+                  {rawQuizzes.map((qObj, idx) => {
+                    if (!qObj || typeof qObj !== "object") return null;
+                    const rec = qObj as Record<string, unknown>;
+                    const title =
+                      typeof rec.title === "string" && rec.title.trim()
+                        ? rec.title.trim()
+                        : `Practice Quiz ${idx + 1}`;
+                    const qSubIds = toIdArray(rec.sub_unit_ids);
+                    const qUnitIds = toIdArray(rec.unit_ids);
+                    const filterSpec = {
+                      topics: toIdArray(rec.topic ?? rec.topics),
+                      exams: toIdArray(rec.exam ?? rec.exams),
+                      subjects: toIdArray(rec.subject ?? rec.subjects),
+                      tags: toIdArray(rec.tags),
+                      difficulties: toIdArray(rec.difficulty ?? rec.difficulties),
+                      questionTypes: toIdArray(rec.question_type ?? rec.question_types),
+                      notePaths: toIdArray(rec.note_path ?? rec.note_paths),
+                      folderPaths: toIdArray(rec.folder_path ?? rec.folder_paths),
+                      subUnitIds: qSubIds,
+                      unitIds: qUnitIds,
+                    };
+                    const rawLimit = Number(rec.limit);
+                    const limit =
+                      Number.isFinite(rawLimit) && rawLimit > 0 ? rawLimit : undefined;
+
+                    return (
+                      <EmbeddedNoteQuiz
+                        key={`${title}-${idx}`}
+                        title={title}
+                        subUnitIds={qSubIds}
+                        unitIds={qUnitIds}
+                        filterSpec={filterSpec}
+                        limit={limit}
+                        repoSlug={note.repository.slug}
+                        notePath={note.path}
+                      />
+                    );
+                  })}
+                </div>
+              );
+            }
+
             const subUnitIds = [
               ...toIdArray(note.frontmatter.quiz_sub_unit_ids),
               ...toIdArray(note.frontmatter.mockexam_sub_unit_ids),
@@ -624,7 +674,19 @@ export function NoteReaderClient({
               ...toIdArray(note.frontmatter.quiz_unit_ids),
               ...toIdArray(note.frontmatter.mockexam_unit_ids),
             ];
-            if (subUnitIds.length === 0 && unitIds.length === 0) return null;
+            const fmTopics = toIdArray(note.frontmatter.quiz_topic ?? note.frontmatter.quiz_topics);
+            const fmExams = toIdArray(note.frontmatter.quiz_exam ?? note.frontmatter.quiz_exams);
+            const fmTags = toIdArray(note.frontmatter.quiz_tags);
+            const fmTypes = toIdArray(note.frontmatter.quiz_question_type);
+            const hasFmFilter =
+              fmTopics.length > 0 ||
+              fmExams.length > 0 ||
+              fmTags.length > 0 ||
+              fmTypes.length > 0;
+
+            if (subUnitIds.length === 0 && unitIds.length === 0 && !hasFmFilter) {
+              return null;
+            }
             const rawLimit = Number(
               note.frontmatter.quiz_limit ?? note.frontmatter.mockexam_limit
             );
@@ -634,6 +696,16 @@ export function NoteReaderClient({
               <EmbeddedNoteQuiz
                 subUnitIds={subUnitIds}
                 unitIds={unitIds}
+                filterSpec={
+                  hasFmFilter
+                    ? {
+                        topics: fmTopics,
+                        exams: fmExams,
+                        tags: fmTags,
+                        questionTypes: fmTypes,
+                      }
+                    : undefined
+                }
                 limit={limit}
                 repoSlug={note.repository.slug}
                 notePath={note.path}

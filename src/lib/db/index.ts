@@ -74,6 +74,20 @@ class SqliteAdapter implements DbClient {
     addColumnIfMissing("study_sessions", "notes", "TEXT");
     addColumnIfMissing("study_active_state", "device_telemetry_json", "TEXT");
     addColumnIfMissing("study_active_state", "goal_summaries_json", "TEXT");
+    addColumnIfMissing("quiz_questions", "subject", "TEXT");
+    addColumnIfMissing("quiz_questions", "topic", "TEXT");
+    addColumnIfMissing("quiz_questions", "exam_tag", "TEXT");
+    addColumnIfMissing("quiz_questions", "paper", "TEXT");
+    addColumnIfMissing("quiz_questions", "question_type", "TEXT NOT NULL DEFAULT 'mcq'");
+    addColumnIfMissing("quiz_questions", "difficulty", "TEXT NOT NULL DEFAULT 'medium'");
+    addColumnIfMissing("quiz_questions", "source", "TEXT");
+    addColumnIfMissing("quiz_questions", "year", "INTEGER");
+    addColumnIfMissing("quiz_questions", "note_path", "TEXT");
+    addColumnIfMissing("quiz_questions", "folder_path", "TEXT");
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic_text ON quiz_questions (topic);");
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_exam_tag ON quiz_questions (exam_tag);");
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_subject ON quiz_questions (subject);");
+    this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_note_path ON quiz_questions (note_path);");
   }
 
   async query<T = Record<string, unknown>>(
@@ -154,6 +168,22 @@ class PostgresAdapter implements DbClient {
           "ALTER TABLE study_sessions ADD COLUMN IF NOT EXISTS notes TEXT",
           "ALTER TABLE study_active_state ADD COLUMN IF NOT EXISTS device_telemetry_json TEXT",
           "ALTER TABLE study_active_state ADD COLUMN IF NOT EXISTS goal_summaries_json TEXT",
+          "ALTER TABLE quiz_questions ALTER COLUMN topic_id DROP NOT NULL",
+          "ALTER TABLE quiz_questions ALTER COLUMN unit_id DROP NOT NULL",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS subject TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS topic TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS exam_tag TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS paper TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS question_type TEXT NOT NULL DEFAULT 'mcq'",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS difficulty TEXT NOT NULL DEFAULT 'medium'",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS source TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS year INTEGER",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS note_path TEXT",
+          "ALTER TABLE quiz_questions ADD COLUMN IF NOT EXISTS folder_path TEXT",
+          "CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic_text ON quiz_questions (topic)",
+          "CREATE INDEX IF NOT EXISTS idx_quiz_questions_exam_tag ON quiz_questions (exam_tag)",
+          "CREATE INDEX IF NOT EXISTS idx_quiz_questions_subject ON quiz_questions (subject)",
+          "CREATE INDEX IF NOT EXISTS idx_quiz_questions_note_path ON quiz_questions (note_path)",
         ];
         for (const m of pgMigrations) {
           await this.pool.query(m);

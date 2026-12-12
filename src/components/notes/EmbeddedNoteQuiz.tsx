@@ -57,9 +57,24 @@ interface SubmitResult {
   percentage?: number;
 }
 
+export interface EmbeddedQuizFilterSpec {
+  topics?: string[];
+  exams?: string[];
+  subjects?: string[];
+  tags?: string[];
+  difficulties?: string[];
+  questionTypes?: string[];
+  notePaths?: string[];
+  folderPaths?: string[];
+  subUnitIds?: string[];
+  unitIds?: string[];
+}
+
 export interface EmbeddedNoteQuizProps {
+  title?: string;
   subUnitIds: string[];
   unitIds: string[];
+  filterSpec?: EmbeddedQuizFilterSpec;
   limit?: number;
   repoSlug?: string;
   notePath?: string;
@@ -126,8 +141,10 @@ function formatScore(value: number): string {
 }
 
 export function EmbeddedNoteQuiz({
+  title,
   subUnitIds,
   unitIds,
+  filterSpec,
   limit,
   repoSlug,
   notePath,
@@ -147,7 +164,19 @@ export function EmbeddedNoteQuiz({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const quizStartRef = useRef<number>(Date.now());
 
-  const hasTargets = subUnitIds.length > 0 || unitIds.length > 0;
+  const hasFilterSpec = Boolean(
+    filterSpec &&
+      ((filterSpec.topics?.length ?? 0) > 0 ||
+        (filterSpec.exams?.length ?? 0) > 0 ||
+        (filterSpec.subjects?.length ?? 0) > 0 ||
+        (filterSpec.tags?.length ?? 0) > 0 ||
+        (filterSpec.questionTypes?.length ?? 0) > 0 ||
+        (filterSpec.notePaths?.length ?? 0) > 0 ||
+        (filterSpec.folderPaths?.length ?? 0) > 0 ||
+        (filterSpec.subUnitIds?.length ?? 0) > 0 ||
+        (filterSpec.unitIds?.length ?? 0) > 0)
+  );
+  const hasTargets = subUnitIds.length > 0 || unitIds.length > 0 || hasFilterSpec;
 
   const fetchQuestions = useCallback(
     async (targetMode: "quiz" | "browse") => {
@@ -155,18 +184,6 @@ export function EmbeddedNoteQuiz({
       setLoading(true);
       setError(null);
       try {
-        const params = new URLSearchParams();
-        if (subUnitIds.length > 0) {
-          params.set("subUnitIds", subUnitIds.join(","));
-        }
-        if (unitIds.length > 0) {
-          params.set("unitIds", unitIds.join(","));
-        }
-        if (limit !== undefined) {
-          params.set("limit", String(limit));
-        }
-        params.set("shuffle", targetMode === "quiz" ? "true" : "false");
-
         let loadedQuestions: RawQuestion[] = [];
         if (typeof navigator !== "undefined" && !navigator.onLine) {
           const offlineRes = await getOfflineQuestions({
@@ -176,7 +193,40 @@ export function EmbeddedNoteQuiz({
             shuffle: targetMode === "quiz",
           });
           loadedQuestions = offlineRes.questions as unknown as RawQuestion[];
+        } else if (hasFilterSpec && filterSpec) {
+          const res = await fetch("/api/quizzes/query", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              ...filterSpec,
+              limit,
+              shuffle: targetMode === "quiz",
+            }),
+          });
+          const data = (await res.json()) as {
+            questions?: RawQuestion[];
+            error?: string;
+          };
+          if (!res.ok) {
+            throw new Error(data.error || `Failed to load quiz (${res.status})`);
+          }
+          loadedQuestions = data.questions ?? [];
+          void cacheFetchedQuestionsIntoOfflineStore(
+            loadedQuestions as unknown as OfflineQuizQuestion[]
+          );
         } else {
+          const params = new URLSearchParams();
+          if (subUnitIds.length > 0) {
+            params.set("subUnitIds", subUnitIds.join(","));
+          }
+          if (unitIds.length > 0) {
+            params.set("unitIds", unitIds.join(","));
+          }
+          if (limit !== undefined) {
+            params.set("limit", String(limit));
+          }
+          params.set("shuffle", targetMode === "quiz" ? "true" : "false");
+
           try {
             const res = await fetch(`/api/quizzes/quiz?${params.toString()}`, {
               cache: "no-store",
@@ -225,7 +275,7 @@ export function EmbeddedNoteQuiz({
         setLoading(false);
       }
     },
-    [hasTargets, limit, subUnitIds, unitIds]
+    [filterSpec, hasFilterSpec, hasTargets, limit, subUnitIds, unitIds]
   );
 
   const currentQuestion = questions[currentIndex] ?? null;
@@ -483,10 +533,13 @@ export function EmbeddedNoteQuiz({
             </div>
             <div>
               <h2 className="font-headline-sm text-base font-semibold text-on-surface">
-                Linked Practice Quiz
+                {title || "Linked Practice Quiz"}
               </h2>
               <p className="text-xs text-on-surface-variant font-ui-label-sm">
-                {topicCount} linked quiz {topicCount === 1 ? "topic" : "topics"} •{" "}
+                {hasFilterSpec
+                  ? "Filtered question bank quiz"
+                  : `${topicCount} linked quiz ${topicCount === 1 ? "topic" : "topics"}`}{" "}
+                •{" "}
                 {limit !== undefined
                   ? `Up to ${limit} questions`
                   : "All available questions"}

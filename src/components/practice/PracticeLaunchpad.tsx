@@ -28,6 +28,45 @@ interface QuizRepoTree {
 
 export type PracticeMode = "timed_exam" | "instant_quiz";
 
+interface FacetBucket {
+  value: string;
+  count: number;
+}
+
+interface QuestionBankFacets {
+  totalQuestions: number;
+  exams: FacetBucket[];
+  subjects: FacetBucket[];
+  topics: FacetBucket[];
+  tags: FacetBucket[];
+  difficulties: FacetBucket[];
+  questionTypes: FacetBucket[];
+}
+
+interface CustomFilterState {
+  exams: string[];
+  subjects: string[];
+  topics: string[];
+  tags: string[];
+  tagMatchMode: "any" | "all";
+  difficulties: string[];
+  questionTypes: string[];
+  userStatus: "all" | "unattempted" | "missed_before" | "in_error_notebook";
+  search: string;
+}
+
+const EMPTY_CUSTOM_FILTER: CustomFilterState = {
+  exams: [],
+  subjects: [],
+  topics: [],
+  tags: [],
+  tagMatchMode: "any",
+  difficulties: [],
+  questionTypes: [],
+  userStatus: "all",
+  search: "",
+};
+
 export const ACTIVE_PRACTICE_STORAGE_KEY = "folio_active_practice_session_v1";
 
 function filterQuizTree(nodes: TreeNode[], q: string): TreeNode[] {
@@ -223,9 +262,17 @@ export function PracticeLaunchpad({
   const router = useRouter();
   const [modalMode, setModalMode] = useState<PracticeMode | null>(null);
   const [modalStep, setModalStep] = useState<"select" | "configure">("select");
+  const [selectSource, setSelectSource] = useState<"notes" | "filter">("notes");
   const [repos, setRepos] = useState<QuizRepoTree[]>([]);
   const [loadingTree, setLoadingTree] = useState(false);
   const [treeError, setTreeError] = useState<string | null>(null);
+
+  const [facets, setFacets] = useState<QuestionBankFacets | null>(null);
+  const [loadingFacets, setLoadingFacets] = useState(false);
+  const [customFilter, setCustomFilter] = useState<CustomFilterState>(EMPTY_CUSTOM_FILTER);
+  const [filterMatchCount, setFilterMatchCount] = useState<number | null>(null);
+  const [countingFilter, setCountingFilter] = useState(false);
+  const [topicFilterQuery, setTopicFilterQuery] = useState("");
 
   const [filterText, setFilterText] = useState("");
   const [forceExpand, setForceExpand] = useState<boolean | null>(null);
@@ -355,11 +402,83 @@ export function PracticeLaunchpad({
     };
   }, [repos, selectedKeys]);
 
+  const loadFacets = useCallback(async () => {
+    if (facets || loadingFacets) return;
+    setLoadingFacets(true);
+    try {
+      const res = await fetch("/api/quizzes/query?facets=1", { cache: "no-store" });
+      if (res.ok) {
+        const json = (await res.json()) as { facets: QuestionBankFacets };
+        setFacets(json.facets);
+        setFilterMatchCount(json.facets.totalQuestions);
+      }
+    } catch {
+      // ignore offline
+    } finally {
+      setLoadingFacets(false);
+    }
+  }, [facets, loadingFacets]);
+
+  useEffect(() => {
+    if (modalMode && selectSource === "filter") {
+      void loadFacets();
+    }
+  }, [modalMode, selectSource, loadFacets]);
+
+  useEffect(() => {
+    if (!modalMode || selectSource !== "filter") return;
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setCountingFilter(true);
+      try {
+        const res = await fetch("/api/quizzes/query", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            ...customFilter,
+            limit: 1,
+          }),
+        });
+        if (res.ok && !cancelled) {
+          const json = (await res.json()) as { totalAvailable: number };
+          setFilterMatchCount(json.totalAvailable);
+        }
+      } catch {
+        // ignore
+      } finally {
+        if (!cancelled) setCountingFilter(false);
+      }
+    }, 180);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [modalMode, selectSource, customFilter]);
+
+  const toggleFilterValue = (
+    field: "exams" | "subjects" | "topics" | "tags" | "difficulties" | "questionTypes",
+    val: string
+  ) => {
+    setCustomFilter((prev) => {
+      const exists = prev[field].includes(val);
+      return {
+        ...prev,
+        [field]: exists ? prev[field].filter((x) => x !== val) : [...prev[field], val],
+      };
+    });
+  };
+
+  const activePoolCount =
+    selectSource === "filter" ? filterMatchCount ?? 0 : totalQuestionsPool;
+  const canProceed =
+    selectSource === "filter" ? activePoolCount > 0 : selectedCount > 0;
+
   // Keep questionCount bounded cleanly whenever entering step 2
   const proceedToConfigure = () => {
-    if (selectedCount === 0) return;
+    if (!canProceed) return;
     setQuestionCount((prev) => {
-      const cap = Math.max(1, totalQuestionsPool);
+      const cap = Math.max(1, activePoolCount);
       return Math.min(cap, Math.max(1, prev || 25));
     });
     setLaunchError(null);
@@ -367,10 +486,12 @@ export function PracticeLaunchpad({
   };
 
   const handleLaunch = async () => {
-    if (!modalMode || selectionsPayload.length === 0) return;
+    if (!modalMode) return;
+    if (selectSource === "notes" && selectionsPayload.length === 0) return;
+    if (selectSource === "filter" && activePoolCount === 0) return;
     setLaunching(true);
     setLaunchError(null);
-    const targetCount = Math.max(1, Math.min(totalQuestionsPool || 500, questionCount));
+    const targetCount = Math.max(1, Math.min(activePoolCount || 500, questionCount));
     try {
       let data: {
         selectedNotes: Array<{ repoId: string; repoSlug: string; path: string; title: string }>;
@@ -378,7 +499,22 @@ export function PracticeLaunchpad({
         totalAvailable: number;
       };
 
-      if (typeof navigator !== "undefined" && !navigator.onLine) {
+      if (selectSource === "filter") {
+        const res = await fetch("/api/practice/start", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            filter: customFilter,
+            questionCount: targetCount,
+            shuffle: true,
+          }),
+        });
+        const json = await res.json();
+        if (!res.ok) {
+          throw new Error(json.error || "Failed to generate custom filter session.");
+        }
+        data = json;
+      } else if (typeof navigator !== "undefined" && !navigator.onLine) {
         data = await buildOfflinePracticeSession({
           selections: selectionsPayload,
           count: targetCount,
@@ -601,8 +737,323 @@ export function PracticeLaunchpad({
             {/* Modal Body */}
             {modalStep === "select" ? (
               <div className="flex-1 flex flex-col min-h-0">
-                {/* Search + Bulk Actions */}
-                <div className="px-4 sm:px-6 py-3 border-b border-outline-variant/25 space-y-2 shrink-0">
+                {/* Source Mode Switcher: Notes & Folders vs Custom Filter */}
+                <div className="px-4 sm:px-6 pt-3 pb-2 border-b border-outline-variant/20 bg-surface-container-low/40 flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => setSelectSource("notes")}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                      selectSource === "notes"
+                        ? "bg-primary text-on-primary shadow-sm"
+                        : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]">folder_open</span>
+                    <span>By Notes &amp; Folders</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectSource("filter")}
+                    className={`flex-1 py-2 px-3 rounded-xl text-xs font-semibold transition-colors flex items-center justify-center gap-1.5 ${
+                      selectSource === "filter"
+                        ? "bg-primary text-on-primary shadow-sm"
+                        : "bg-surface-container text-on-surface-variant hover:text-on-surface"
+                    }`}
+                  >
+                    <span className="material-symbols-outlined text-[15px]">tune</span>
+                    <span>Custom Filter</span>
+                  </button>
+                </div>
+
+                {selectSource === "filter" ? (
+                  <div className="flex-1 overflow-y-auto px-4 sm:px-6 py-4 space-y-4">
+                    {loadingFacets && !facets ? (
+                      <div className="py-12 text-center text-xs text-on-surface-variant">
+                        Loading global question bank facets...
+                      </div>
+                    ) : !facets ? (
+                      <div className="py-12 text-center text-xs text-on-surface-variant">
+                        Custom Filter requires an online connection.
+                      </div>
+                    ) : (
+                      <>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="relative flex-1">
+                            <span className="material-symbols-outlined text-[16px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2">
+                              search
+                            </span>
+                            <input
+                              type="text"
+                              value={customFilter.search}
+                              onChange={(e) =>
+                                setCustomFilter((p) => ({ ...p, search: e.target.value }))
+                              }
+                              placeholder="Search question stems or explanations..."
+                              className="w-full pl-9 pr-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/50 text-xs text-on-surface focus:outline-none focus:border-primary"
+                            />
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCustomFilter(EMPTY_CUSTOM_FILTER);
+                              setTopicFilterQuery("");
+                            }}
+                            className="px-3 py-2 rounded-xl text-xs font-medium bg-surface-container hover:bg-surface-container-high text-on-surface-variant"
+                          >
+                            Reset
+                          </button>
+                        </div>
+
+                        {/* Exam Filter */}
+                        {facets.exams.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                              Exam
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {facets.exams.map((b) => {
+                                const active = customFilter.exams.includes(b.value);
+                                return (
+                                  <button
+                                    key={b.value}
+                                    type="button"
+                                    onClick={() => toggleFilterValue("exams", b.value)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                                      active
+                                        ? "bg-primary text-on-primary border-primary"
+                                        : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                    }`}
+                                  >
+                                    {b.value} <span className="opacity-70">({b.count})</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Subject Filter */}
+                        {facets.subjects.length > 0 && (
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                              Subject / Unit
+                            </p>
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                              {facets.subjects.map((b) => {
+                                const active = customFilter.subjects.includes(b.value);
+                                return (
+                                  <button
+                                    key={b.value}
+                                    type="button"
+                                    onClick={() => toggleFilterValue("subjects", b.value)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                                      active
+                                        ? "bg-primary text-on-primary border-primary"
+                                        : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                    }`}
+                                  >
+                                    {b.value} <span className="opacity-70">({b.count})</span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Topic Filter */}
+                        {facets.topics.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                                Topic
+                              </p>
+                              <input
+                                type="text"
+                                value={topicFilterQuery}
+                                onChange={(e) => setTopicFilterQuery(e.target.value)}
+                                placeholder="Filter topics..."
+                                className="px-2 py-0.5 rounded-lg bg-surface-container-low border border-outline-variant/40 text-[11px] text-on-surface focus:outline-none focus:border-primary w-40"
+                              />
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 max-h-32 overflow-y-auto">
+                              {facets.topics
+                                .filter(
+                                  (b) =>
+                                    !topicFilterQuery.trim() ||
+                                    b.value
+                                      .toLowerCase()
+                                      .includes(topicFilterQuery.trim().toLowerCase())
+                                )
+                                .slice(0, 60)
+                                .map((b) => {
+                                  const active = customFilter.topics.includes(b.value);
+                                  return (
+                                    <button
+                                      key={b.value}
+                                      type="button"
+                                      onClick={() => toggleFilterValue("topics", b.value)}
+                                      className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                                        active
+                                          ? "bg-primary text-on-primary border-primary"
+                                          : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                      }`}
+                                    >
+                                      {b.value} <span className="opacity-70">({b.count})</span>
+                                    </button>
+                                  );
+                                })}
+                            </div>
+                          </div>
+                        )}
+
+                        {/* Question Type & Difficulty */}
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                              Question Type
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {facets.questionTypes.map((b) => {
+                                const active = customFilter.questionTypes.includes(b.value);
+                                return (
+                                  <button
+                                    key={b.value}
+                                    type="button"
+                                    onClick={() => toggleFilterValue("questionTypes", b.value)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                                      active
+                                        ? "bg-primary text-on-primary border-primary"
+                                        : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                    }`}
+                                  >
+                                    {b.value.toUpperCase()} ({b.count})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                          <div className="space-y-1.5">
+                            <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                              Difficulty
+                            </p>
+                            <div className="flex flex-wrap gap-1.5">
+                              {facets.difficulties.map((b) => {
+                                const active = customFilter.difficulties.includes(b.value);
+                                return (
+                                  <button
+                                    key={b.value}
+                                    type="button"
+                                    onClick={() => toggleFilterValue("difficulties", b.value)}
+                                    className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors capitalize ${
+                                      active
+                                        ? "bg-primary text-on-primary border-primary"
+                                        : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                    }`}
+                                  >
+                                    {b.value} ({b.count})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* User History Status */}
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                            Attempt History
+                          </p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {(
+                              [
+                                { id: "all", label: "All Questions" },
+                                { id: "unattempted", label: "Unattempted Only" },
+                                { id: "missed_before", label: "Previously Missed" },
+                                { id: "in_error_notebook", label: "In Error Notebook" },
+                              ] as const
+                            ).map((opt) => (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                onClick={() =>
+                                  setCustomFilter((p) => ({ ...p, userStatus: opt.id }))
+                                }
+                                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium border transition-colors ${
+                                  customFilter.userStatus === opt.id
+                                    ? "bg-primary text-on-primary border-primary"
+                                    : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            ))}
+                          </div>
+                        </div>
+
+                        {/* Tags */}
+                        {facets.tags.length > 0 && (
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between">
+                              <p className="text-[11px] font-semibold uppercase tracking-wider text-on-surface-variant">
+                                Tags
+                              </p>
+                              <div className="flex items-center gap-1 text-[10px]">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomFilter((p) => ({ ...p, tagMatchMode: "any" }))
+                                  }
+                                  className={`px-2 py-0.5 rounded ${
+                                    customFilter.tagMatchMode === "any"
+                                      ? "bg-primary text-on-primary"
+                                      : "bg-surface-container text-on-surface-variant"
+                                  }`}
+                                >
+                                  Match Any
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    setCustomFilter((p) => ({ ...p, tagMatchMode: "all" }))
+                                  }
+                                  className={`px-2 py-0.5 rounded ${
+                                    customFilter.tagMatchMode === "all"
+                                      ? "bg-primary text-on-primary"
+                                      : "bg-surface-container text-on-surface-variant"
+                                  }`}
+                                >
+                                  Match All
+                                </button>
+                              </div>
+                            </div>
+                            <div className="flex flex-wrap gap-1.5 max-h-28 overflow-y-auto">
+                              {facets.tags.slice(0, 50).map((b) => {
+                                const active = customFilter.tags.includes(b.value);
+                                return (
+                                  <button
+                                    key={b.value}
+                                    type="button"
+                                    onClick={() => toggleFilterValue("tags", b.value)}
+                                    className={`px-2 py-0.5 rounded-lg text-[11px] font-mono border transition-colors ${
+                                      active
+                                        ? "bg-primary text-on-primary border-primary"
+                                        : "bg-surface-container-lowest border-outline-variant/40 text-on-surface hover:bg-surface-container"
+                                    }`}
+                                  >
+                                    #{b.value} ({b.count})
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <>
+                    {/* Search + Bulk Actions */}
+                    <div className="px-4 sm:px-6 py-3 border-b border-outline-variant/25 space-y-2 shrink-0">
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
                       <span className="material-symbols-outlined text-[18px] text-on-surface-variant absolute left-3 top-1/2 -translate-y-1/2">
@@ -716,22 +1167,35 @@ export function PracticeLaunchpad({
                     })
                   )}
                 </div>
+                  </>
+                )}
 
                 {/* Step 1 Footer */}
                 <div className="px-4 sm:px-6 py-3.5 border-t border-outline-variant/30 bg-surface-container-low/50 flex items-center justify-between gap-3 shrink-0">
                   <div className="text-xs text-on-surface-variant">
-                    <span className="font-semibold text-on-surface">
-                      {selectedCount}
-                    </span>{" "}
-                    {selectedCount === 1 ? "note" : "notes"} selected •{" "}
-                    <span className="font-mono text-primary font-semibold">
-                      {totalQuestionsPool} Qs
-                    </span>{" "}
-                    available
+                    {selectSource === "filter" ? (
+                      <>
+                        Matching pool:{" "}
+                        <span className="font-mono text-primary font-semibold">
+                          {countingFilter ? "..." : `${activePoolCount} Qs`}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="font-semibold text-on-surface">
+                          {selectedCount}
+                        </span>{" "}
+                        {selectedCount === 1 ? "note" : "notes"} selected •{" "}
+                        <span className="font-mono text-primary font-semibold">
+                          {totalQuestionsPool} Qs
+                        </span>{" "}
+                        available
+                      </>
+                    )}
                   </div>
                   <button
                     type="button"
-                    disabled={selectedCount === 0}
+                    disabled={!canProceed}
                     onClick={proceedToConfigure}
                     className="px-4 py-2 min-h-[42px] rounded-xl bg-primary hover:bg-primary/90 text-on-primary text-xs font-semibold transition-colors disabled:opacity-40 flex items-center gap-1.5"
                   >
@@ -748,10 +1212,12 @@ export function PracticeLaunchpad({
                   <div className="p-3.5 rounded-xl bg-surface-container-low/70 border border-outline-variant/30 flex items-center justify-between gap-2 text-xs">
                     <div>
                       <span className="font-semibold text-on-surface">
-                        {selectedCount} selected {selectedCount === 1 ? "note" : "notes"}
+                        {selectSource === "filter"
+                          ? "Custom Filter Query"
+                          : `${selectedCount} selected ${selectedCount === 1 ? "note" : "notes"}`}
                       </span>
                       <span className="text-on-surface-variant">
-                        {" "}• Pool size: {totalQuestionsPool} unique questions
+                        {" "}• Pool size: {activePoolCount} unique questions
                       </span>
                     </div>
                     <button
@@ -759,19 +1225,19 @@ export function PracticeLaunchpad({
                       onClick={() => setModalStep("select")}
                       className="text-primary hover:underline font-medium shrink-0"
                     >
-                      Change notes
+                      {selectSource === "filter" ? "Edit filters" : "Change notes"}
                     </button>
                   </div>
 
                   {/* Question Count */}
                   <div className="space-y-2">
                     <label className="block text-xs font-semibold text-on-surface">
-                      Number of Questions (Max {totalQuestionsPool})
+                      Number of Questions (Max {activePoolCount})
                     </label>
                     <div className="flex flex-wrap items-center gap-2">
                       {[10, 25, 50, 100].map((preset) => {
-                        const val = Math.min(preset, totalQuestionsPool);
-                        if (val <= 0 || (preset > totalQuestionsPool && preset !== 10)) {
+                        const val = Math.min(preset, activePoolCount);
+                        if (val <= 0 || (preset > activePoolCount && preset !== 10)) {
                           return null;
                         }
                         return (
@@ -791,26 +1257,26 @@ export function PracticeLaunchpad({
                       })}
                       <button
                         type="button"
-                        onClick={() => setQuestionCount(totalQuestionsPool)}
+                        onClick={() => setQuestionCount(activePoolCount)}
                         className={`px-3 py-1.5 rounded-xl text-xs font-medium border transition-colors ${
-                          questionCount === totalQuestionsPool
+                          questionCount === activePoolCount
                             ? "bg-primary text-on-primary border-primary"
                             : "bg-surface-container-lowest border-outline-variant/50 text-on-surface hover:bg-surface-container"
                         }`}
                       >
-                        All ({totalQuestionsPool})
+                        All ({activePoolCount})
                       </button>
                       <input
                         type="number"
                         min={1}
-                        max={totalQuestionsPool}
+                        max={activePoolCount}
                         value={questionCount}
                         onChange={(e) =>
                           setQuestionCount(
                             Math.max(
                               1,
                               Math.min(
-                                totalQuestionsPool,
+                                activePoolCount,
                                 Number(e.target.value) || 1
                               )
                             )

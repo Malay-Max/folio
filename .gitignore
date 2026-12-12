@@ -18,6 +18,7 @@ id_rsa*
 
 # Runtime Data, SQLite DB & Cloned Vaults
 data/
+backups/
 *.db
 *.db-wal
 *.db-shm

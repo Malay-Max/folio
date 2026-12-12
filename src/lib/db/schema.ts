@@ -187,8 +187,8 @@ export const SCHEMA_STATEMENTS = [
   `CREATE INDEX IF NOT EXISTS idx_quiz_topics_unit ON quiz_topics (unit_id)`,
   `CREATE TABLE IF NOT EXISTS quiz_questions (
     id TEXT PRIMARY KEY,
-    topic_id TEXT NOT NULL REFERENCES quiz_topics(id) ON DELETE CASCADE,
-    unit_id TEXT NOT NULL REFERENCES quiz_units(id) ON DELETE CASCADE,
+    topic_id TEXT REFERENCES quiz_topics(id) ON DELETE CASCADE,
+    unit_id TEXT REFERENCES quiz_units(id) ON DELETE CASCADE,
     stem TEXT NOT NULL,
     option_a TEXT NOT NULL,
     option_b TEXT NOT NULL,
@@ -196,10 +196,26 @@ export const SCHEMA_STATEMENTS = [
     option_d TEXT NOT NULL,
     correct_option_key TEXT NOT NULL,
     explanation TEXT,
+    subject TEXT,
+    topic TEXT,
+    exam_tag TEXT,
+    paper TEXT,
+    question_type TEXT NOT NULL DEFAULT 'mcq',
+    difficulty TEXT NOT NULL DEFAULT 'medium',
+    source TEXT,
+    year INTEGER,
+    note_path TEXT,
+    folder_path TEXT,
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic ON quiz_questions (topic_id)`,
   `CREATE INDEX IF NOT EXISTS idx_quiz_questions_unit ON quiz_questions (unit_id)`,
+  `CREATE TABLE IF NOT EXISTS quiz_question_tags (
+    question_id TEXT NOT NULL REFERENCES quiz_questions(id) ON DELETE CASCADE,
+    tag TEXT NOT NULL,
+    PRIMARY KEY (question_id, tag)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_quiz_question_tags_tag ON quiz_question_tags (tag)`,
   `CREATE TABLE IF NOT EXISTS quiz_attempts (
     id TEXT PRIMARY KEY,
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
