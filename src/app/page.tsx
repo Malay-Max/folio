@@ -14,12 +14,14 @@ import {
 import { getDb } from "@/lib/db";
 import { getErrorNotebookSummary } from "@/lib/db/practice-queries";
 import { getUserStudyDashboardData } from "@/lib/study/study-queries";
+import { getUserStudyInsights } from "@/lib/analytics/user-insights";
 import { LandingView } from "@/components/LandingView";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { GroupLeaderboardCard } from "@/components/GroupLeaderboardCard";
 import { PracticeLaunchpad } from "@/components/practice/PracticeLaunchpad";
 import { StudyBanner } from "@/components/study/StudyBanner";
 import { KindleStudySection } from "@/components/study/KindleStudySection";
+import { StudyInsightsCard } from "@/components/analytics/StudyInsightsCard";
 import { buildNoteUrl } from "@/lib/note-url";
 
 export const dynamic = "force-dynamic";
@@ -38,7 +40,7 @@ export default async function HomePage() {
   const treeData = activeRepo
     ? await getAuthorizedTreeForRepo(activeRepo.id, ctx)
     : { tree: [], flatFiles: [], totalFiles: 0 };
-  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard, errorSummary, studyData] = await Promise.all([
+  const [bookmarks, recentNote, syncJobs, reviewDue, leaderboard, errorSummary, studyData, insights] = await Promise.all([
     getUserBookmarks(user.id, ctx),
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
@@ -48,6 +50,10 @@ export default async function HomePage() {
     user.studySyncEnabled
       ? getUserStudyDashboardData(getDb(), user.id)
       : Promise.resolve(null),
+    getUserStudyInsights(user.id, ctx, {
+      insightFolders: user.preferences.insightFolders,
+      excludedFolders: user.preferences.excludedFolders,
+    }),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -268,6 +274,9 @@ export default async function HomePage() {
               </p>
             </section>
           )}
+
+          {/* Study Insights & Verdict (All Users) */}
+          <StudyInsightsCard insights={insights} />
 
           {/* Mock Tests, Quizzes & Error Notebook Section */}
           <PracticeLaunchpad errorSummary={errorSummary} />

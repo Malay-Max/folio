@@ -48,8 +48,16 @@ interface AuditLogItem {
   created_at: string;
 }
 
+export interface PermittedFolderOption {
+  key: string;
+  repoSlug: string;
+  repoName: string;
+  path: string;
+}
+
 export function SettingsClient({
   user,
+  permittedFolders = [],
   initialRepos,
   initialRules,
   initialUsers,
@@ -57,6 +65,7 @@ export function SettingsClient({
   initialAuditLogs,
 }: {
   user: UserRecord;
+  permittedFolders?: PermittedFolderOption[];
   initialRepos: RepositoryRecord[];
   initialRules: AccessRuleRecord[];
   initialUsers: AdminUserItem[];
@@ -68,6 +77,7 @@ export function SettingsClient({
   const isOnline = useOnlineStatus();
   const { prefs, updatePrefs } = useReaderPrefs();
   const [excludeInput, setExcludeInput] = useState("");
+  const [insightFolderQuery, setInsightFolderQuery] = useState("");
   const [offlineStats, setOfflineStats] = useState<{
     notesCount: number;
     topicsCount: number;
@@ -93,6 +103,8 @@ export function SettingsClient({
   }, []);
   const excludedFolders =
     prefs.excludedFolders ?? DEFAULT_USER_PREFERENCES.excludedFolders ?? [];
+  const insightFolders =
+    prefs.insightFolders ?? DEFAULT_USER_PREFERENCES.insightFolders ?? [];
 
   const updateExcludedFolders = async (next: string[]) => {
     const cleaned = Array.from(
@@ -100,6 +112,15 @@ export function SettingsClient({
     );
     await updatePrefs({ excludedFolders: cleaned });
     setStatusBanner("Excluded folders updated for navigation & search.");
+    router.refresh();
+  };
+
+  const updateInsightFolders = async (next: string[]) => {
+    const cleaned = Array.from(
+      new Set(next.map((s) => s.trim()).filter(Boolean))
+    );
+    await updatePrefs({ insightFolders: cleaned });
+    setStatusBanner("Analytics focus folders updated.");
     router.refresh();
   };
   const isAdmin =
@@ -534,6 +555,107 @@ export function SettingsClient({
               Add Folder
             </button>
           </form>
+        </div>
+
+        {/* Analytics Focus Folders (Study Insights) */}
+        <div
+          id="sec-insights-folders"
+          className="pt-space-sm border-t border-outline-variant/30 space-y-2.5"
+        >
+          <div>
+            <label className="block font-ui-label-sm uppercase text-on-surface-variant font-semibold">
+              Analytics Focus Folders (Study Insights)
+            </label>
+            <p className="text-xs text-on-surface-variant">
+              Choose which folders to include in your Study Insights &amp; Verdict on Home. Only notes and quizzes inside these folders are evaluated.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5">
+            {insightFolders.map((key) => {
+              const label = key.includes(":") ? key.split(":").slice(1).join(":") : key;
+              return (
+                <span
+                  key={key}
+                  className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-primary-fixed text-on-primary-fixed text-xs font-mono"
+                >
+                  <span>{label}</span>
+                  <button
+                    type="button"
+                    aria-label={`Remove ${label} from analytics`}
+                    onClick={() =>
+                      void updateInsightFolders(
+                        insightFolders.filter((f) => f !== key)
+                      )
+                    }
+                    className="hover:text-error font-sans font-bold leading-none"
+                  >
+                    ×
+                  </button>
+                </span>
+              );
+            })}
+            {insightFolders.length === 0 && (
+              <span className="text-xs text-on-surface-variant italic">
+                No folders configured yet. Search below to add folders.
+              </span>
+            )}
+          </div>
+
+          {(() => {
+            const q = insightFolderQuery.trim().toLowerCase();
+            const matches = permittedFolders
+              .filter(
+                (f) =>
+                  !insightFolders.includes(f.key) &&
+                  (!q || f.path.toLowerCase().includes(q))
+              )
+              .slice(0, 8);
+            return (
+              <div className="relative flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={insightFolderQuery}
+                  onChange={(e) => setInsightFolderQuery(e.target.value)}
+                  placeholder="Search your permitted folders (e.g. MPPSC/MP GK)..."
+                  className="flex-1 min-w-[200px] px-3 py-2 rounded-xl bg-surface-container-low border border-outline-variant/40 text-xs text-on-surface placeholder:text-on-surface-variant focus:outline-none focus:border-primary"
+                />
+                {matches[0] && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const target = matches[0];
+                      setInsightFolderQuery("");
+                      void updateInsightFolders([...insightFolders, target.key]);
+                    }}
+                    className="px-3.5 py-2 rounded-xl bg-primary text-on-primary text-xs font-semibold hover:bg-primary/90"
+                  >
+                    Add
+                  </button>
+                )}
+                {q.length > 0 && matches.length > 0 && (
+                  <div className="absolute left-0 top-11 z-30 w-full max-w-md max-h-48 overflow-y-auto rounded-xl bg-surface-container-lowest border border-outline-variant/50 shadow-xl p-1 space-y-0.5">
+                    {matches.map((f) => (
+                      <button
+                        key={f.key}
+                        type="button"
+                        onClick={() => {
+                          setInsightFolderQuery("");
+                          void updateInsightFolders([...insightFolders, f.key]);
+                        }}
+                        className="w-full text-left px-2.5 py-1.5 rounded-lg hover:bg-surface-container text-xs font-mono text-on-surface flex items-center justify-between gap-2"
+                      >
+                        <span className="truncate">{f.path}</span>
+                        <span className="text-primary font-sans font-semibold shrink-0">
+                          + Add
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })()}
         </div>
 
         {/* Offline Storage & Sync Queue */}

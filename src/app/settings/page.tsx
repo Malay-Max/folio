@@ -12,6 +12,17 @@ import {
 } from "@/lib/db/queries";
 import { WorkspaceShell } from "@/components/WorkspaceShell";
 import { SettingsClient } from "@/components/SettingsClient";
+import type { TreeNode } from "@/lib/types";
+
+function collectDirPaths(nodes: TreeNode[], out: string[] = []): string[] {
+  for (const n of nodes) {
+    if (n.nodeType === "DIR") {
+      out.push(n.path);
+      if (n.children) collectDirPaths(n.children, out);
+    }
+  }
+  return out;
+}
 
 export const dynamic = "force-dynamic";
 
@@ -34,6 +45,27 @@ export default async function SettingsPage() {
     (s, r) => s + r.accessibleNoteCount,
     0
   );
+
+  const permittedFolders: Array<{
+    key: string;
+    repoSlug: string;
+    repoName: string;
+    path: string;
+  }> = [];
+  for (const r of authorizedRepos) {
+    const t =
+      r.id === activeRepo?.id
+        ? treeData
+        : await getAuthorizedTreeForRepo(r.id, ctx);
+    for (const dirPath of collectDirPaths(t.tree)) {
+      permittedFolders.push({
+        key: `${r.slug}:${dirPath}`,
+        repoSlug: r.slug,
+        repoName: r.name,
+        path: dirPath,
+      });
+    }
+  }
 
   const isAdmin = isAdminRole(user.systemRole);
   let allRepos = authorizedRepos;
@@ -207,6 +239,7 @@ export default async function SettingsPage() {
     >
       <SettingsClient
         user={user}
+        permittedFolders={permittedFolders}
         initialRepos={allRepos}
         initialRules={allRules}
         initialUsers={adminUsers}

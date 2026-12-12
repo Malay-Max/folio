@@ -14,6 +14,7 @@ export interface UserPreferences {
   showCommitMeta: boolean;
   leaderboardOptIn?: boolean;
   excludedFolders?: string[];
+  insightFolders?: string[];
 }
 
 export const DEFAULT_USER_PREFERENCES: UserPreferences = {
@@ -25,6 +26,7 @@ export const DEFAULT_USER_PREFERENCES: UserPreferences = {
   showCommitMeta: true,
   leaderboardOptIn: false,
   excludedFolders: ["assets", "templates", ".obsidian", ".trash"],
+  insightFolders: [],
 };
 
 export interface UserRecord {
