@@ -61,8 +61,8 @@ export default async function HomePage() {
     0
   );
 
-  // Fallback hero target to first permitted note if no reading history yet
-  const heroTarget = recentNote
+  // If most recent note is 100% read/completed, advance to the next note in the same folder
+  let heroTarget = recentNote
     ? {
         repoSlug: recentNote.repoSlug,
         path: recentNote.path,
@@ -89,6 +89,45 @@ export default async function HomePage() {
           completed: false,
         }
       : null;
+
+  if (
+    recentNote &&
+    (recentNote.completed || recentNote.scrollPercent >= 100)
+  ) {
+    const targetRepo = repos.find((r) => r.slug === recentNote.repoSlug);
+    const repoTree =
+      targetRepo && targetRepo.id === activeRepo?.id
+        ? treeData
+        : targetRepo
+          ? await getAuthorizedTreeForRepo(targetRepo.id, ctx)
+          : null;
+    if (repoTree) {
+      const idx = repoTree.flatFiles.findIndex((f) => f.path === recentNote.path);
+      if (idx >= 0) {
+        const nextInFolder = repoTree.flatFiles
+          .slice(idx + 1)
+          .find(
+            (f) =>
+              f.path.split("/").slice(0, -1).join("/") === recentNote.parentPath
+          );
+        const nextFile = nextInFolder || repoTree.flatFiles[idx + 1] || null;
+        if (nextFile) {
+          heroTarget = {
+            repoSlug: recentNote.repoSlug,
+            path: nextFile.path,
+            parentPath: nextFile.path.split("/").slice(0, -1).join("/"),
+            title: nextFile.displayName || nextFile.name.replace(/\.(md|markdown|mdx)$/i, ""),
+            readingMinutes: nextFile.readingMinutes || 1,
+            equationCount: 0,
+            excerpt: "Up next in your study folder.",
+            scrollPercent: 0,
+            lastHeadingId: null,
+            completed: false,
+          };
+        }
+      }
+    }
+  }
 
   const rightPane = (
     <div className="space-y-space-sm">

@@ -57,6 +57,35 @@ function toIsoDate(date: Date): string {
   return date.toISOString().slice(0, 10);
 }
 
+function distributeSessionsAcrossHours(
+  sessions: Array<{ startTime: string; startHour: number; durationSeconds: number }>
+): number[] {
+  const buckets = Array.from({ length: 24 }, () => 0);
+  for (const s of sessions) {
+    let remaining = Math.max(0, Number(s.durationSeconds) || 0);
+    if (remaining === 0) continue;
+
+    const m = s.startTime.match(/^(\d{1,2}):(\d{2})(?::(\d{2}))?/);
+    let cursorSec = m
+      ? Math.min(23, Number(m[1])) * 3600 +
+        Math.min(59, Number(m[2])) * 60 +
+        (m[3] ? Math.min(59, Number(m[3])) : 0)
+      : Math.min(23, Math.max(0, s.startHour)) * 3600;
+
+    let guard = 0;
+    while (remaining > 0 && guard < 48) {
+      const hr = Math.floor(cursorSec / 3600) % 24;
+      const nextHourSec = (Math.floor(cursorSec / 3600) + 1) * 3600;
+      const slice = Math.min(remaining, nextHourSec - cursorSec);
+      buckets[hr] += slice;
+      cursorSec += slice;
+      remaining -= slice;
+      guard += 1;
+    }
+  }
+  return buckets;
+}
+
 function HistoricBarChart({
   bars,
   targetSeconds,
@@ -487,10 +516,7 @@ export function StudyTrackerDashboard({
 
   const chartBars = useMemo<ChartBar[]>(() => {
     if (timeframe === "day") {
-      const buckets = Array.from({ length: 24 }, () => 0);
-      for (const s of timeframeGoalSessions) {
-        buckets[s.startHour] += s.durationSeconds;
-      }
+      const buckets = distributeSessionsAcrossHours(timeframeGoalSessions);
       return buckets.map((sec, hr) => ({
         label: `${String(hr).padStart(2, "0")}:00`,
         shortLabel: hr % 4 === 0 ? `${String(hr).padStart(2, "0")}h` : "",
@@ -555,10 +581,7 @@ export function StudyTrackerDashboard({
       Boolean(primaryDailyTargetSec && primaryDailyTargetSec > 0 && sec >= primaryDailyTargetSec);
 
     if (timeframe === "day") {
-      const buckets = Array.from({ length: 24 }, () => 0);
-      for (const s of timeframeGoalSessions) {
-        buckets[s.startHour] += s.durationSeconds;
-      }
+      const buckets = distributeSessionsAcrossHours(timeframeGoalSessions);
       return {
         cells: buckets.map((sec, hr) => ({
           key: `h-${hr}`,
@@ -1196,18 +1219,18 @@ export function StudyTrackerDashboard({
               </div>
             </section>
 
-            {/* Goal-Scoped Session History */}
+            {/* Goal & Timeframe-Scoped Session History */}
             <section id="sec-sessions" className="space-y-3">
               <h2 className="font-headline-sm text-on-surface">
-                Session History — {selectedGoal.name} ({goalSessions.length})
+                Session History — {periodInfo.label} ({timeframeGoalSessions.length})
               </h2>
-              {goalSessions.length === 0 ? (
+              {timeframeGoalSessions.length === 0 ? (
                 <div className="p-6 rounded-xl bg-surface-container-low/40 border border-outline-variant/35 text-center text-xs text-on-surface-variant">
-                  No study sessions recorded for this goal yet.
+                  No study sessions recorded in this period.
                 </div>
               ) : (
                 <div className="space-y-1.5 max-h-96 overflow-y-auto pr-1">
-                  {goalSessions.map((sess) => (
+                  {timeframeGoalSessions.map((sess) => (
                     <div
                       key={sess.id}
                       className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-surface-container-low/40 border border-outline-variant/30 text-xs"

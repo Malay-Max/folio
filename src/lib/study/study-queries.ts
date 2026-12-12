@@ -952,12 +952,12 @@ export async function getUserStudyDashboardData(
     };
   });
 
-  // Active timer resolution
+  // Active timer resolution: only inspect the most recently updated device state
   let activeTimer: ActiveBannerState | null = null;
-  for (const state of activeStates) {
-    if (!state.timer_json) continue;
+  const latestState = activeStates[0];
+  if (latestState?.timer_json) {
     try {
-      const parsed = JSON.parse(state.timer_json) as ActiveTimerPayload;
+      const parsed = JSON.parse(latestState.timer_json) as ActiveTimerPayload;
       if (parsed && parsed.running) {
         activeTimer = {
           running: true,
@@ -971,9 +971,8 @@ export async function getUserStudyDashboardData(
           elapsedSeconds: parsed.elapsed_seconds ?? 0,
           totalPausedSeconds: parsed.total_paused_seconds ?? 0,
           pauseStartEpoch: parsed.pause_start ?? null,
-          updatedAt: state.updated_at,
+          updatedAt: latestState.updated_at,
         };
-        break;
       }
     } catch {
       // ignore malformed json

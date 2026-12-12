@@ -20,10 +20,13 @@ export function StudyBanner({
 }) {
   const isOnline = useOnlineStatus();
   const [timer, setTimer] = useState<ActiveBannerState | null>(initialActiveTimer);
+  const [anchorMs, setAnchorMs] = useState<number>(() => Date.now());
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   useEffect(() => {
     setTimer(initialActiveTimer);
+    setAnchorMs(Date.now());
+    setNowMs(Date.now());
   }, [initialActiveTimer]);
 
   // Tick elapsed time every second while running
@@ -35,7 +38,7 @@ export function StudyBanner({
     return () => window.clearInterval(id);
   }, [timer]);
 
-  // Poll /api/study every 20s while visible and online
+  // Poll /api/study immediately on mount and every 10s while visible and online
   useEffect(() => {
     if (!isOnline) return;
     const poll = async () => {
@@ -48,28 +51,28 @@ export function StudyBanner({
         };
         if (data.activeTimer !== undefined) {
           setTimer(data.activeTimer);
+          setAnchorMs(Date.now());
+          setNowMs(Date.now());
         }
       } catch {
         // ignore transient errors
       }
     };
-    const id = window.setInterval(() => void poll(), 20000);
+    void poll();
+    const id = window.setInterval(() => void poll(), 10000);
     return () => window.clearInterval(id);
   }, [isOnline]);
 
   if (!timer || !timer.running) return null;
 
-  const extraActiveSeconds =
-    !timer.paused && timer.startTimeEpoch
-      ? Math.max(0, Math.floor(nowMs / 1000 - timer.startTimeEpoch))
-      : 0;
-  const displaySeconds = timer.elapsedSeconds + extraActiveSeconds;
+  const sinceSyncSeconds = Math.max(0, Math.floor((nowMs - anchorMs) / 1000));
+  const displaySeconds = !timer.paused
+    ? timer.elapsedSeconds + sinceSyncSeconds
+    : timer.elapsedSeconds;
 
-  const livePauseExtra =
-    timer.paused && timer.pauseStartEpoch
-      ? Math.max(0, Math.floor(nowMs / 1000 - timer.pauseStartEpoch))
-      : 0;
-  const totalPausedDisplay = (timer.totalPausedSeconds || 0) + livePauseExtra;
+  const totalPausedDisplay = timer.paused
+    ? (timer.totalPausedSeconds || 0) + sinceSyncSeconds
+    : timer.totalPausedSeconds || 0;
 
   const breadcrumb = [timer.goalName, timer.subjectName, timer.unitName]
     .filter(Boolean)
