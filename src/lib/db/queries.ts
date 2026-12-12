@@ -798,9 +798,16 @@ export async function recordQuizSession(params: {
   );
 }
 
+function getMondayIsoDate(date: Date): string {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay(); // 0=Sun..6=Sat
+  const diffToMonday = day === 0 ? 6 : day - 1;
+  d.setUTCDate(d.getUTCDate() - diffToMonday);
+  return d.toISOString().slice(0, 10);
+}
+
 export async function getGroupStudyLeaderboard(
-  userId: string,
-  periodDays = 7
+  userId: string
 ): Promise<{
   optedIn: boolean;
   groupNames: string[];
@@ -818,38 +825,12 @@ export async function getGroupStudyLeaderboard(
     myOptIn = false;
   }
 
-  const myGroups = await db.query<{ id: string; name: string }>(
-    `SELECT g.id, g.name
-     FROM groups g
-     INNER JOIN group_members gm ON gm.group_id = g.id
-     WHERE gm.user_id = $1`,
-    [userId]
-  );
-  const groupIds = myGroups.map((g) => g.id);
-  const groupNames = myGroups.map((g) => g.name);
-
-  // Determine peer user IDs (group peers if in any group, otherwise all active users)
-  let candidateUsers: Array<{ id: string; name: string; preferences: string }> = [];
-  if (groupIds.length > 0) {
-    const placeholders = groupIds.map((_, i) => `$${i + 1}`).join(", ");
-    candidateUsers = await db.query<{
-      id: string;
-      name: string;
-      preferences: string;
-    }>(
-      `SELECT DISTINCT u.id, u.name, u.preferences
-       FROM users u
-       INNER JOIN group_members gm ON gm.user_id = u.id
-       WHERE u.status = 'ACTIVE' AND gm.group_id IN (${placeholders})`,
-      groupIds
-    );
-  } else {
-    candidateUsers = await db.query<{
-      id: string;
-      name: string;
-      preferences: string;
-    }>(`SELECT id, name, preferences FROM users WHERE status = 'ACTIVE'`);
-  }
+  // Global leaderboard across all active opted-in users (no group scoping)
+  const candidateUsers = await db.query<{
+    id: string;
+    name: string;
+    preferences: string;
+  }>(`SELECT id, name, preferences FROM users WHERE status = 'ACTIVE'`);
 
   const optedInUsers = candidateUsers.filter((u) => {
     try {
@@ -861,16 +842,17 @@ export async function getGroupStudyLeaderboard(
   });
 
   if (optedInUsers.length === 0) {
-    return { optedIn: myOptIn, groupNames, entries: [] };
+    return { optedIn: myOptIn, groupNames: [], entries: [] };
   }
 
-  const sinceIso = new Date(
-    Date.now() - periodDays * 24 * 60 * 60 * 1000
-  ).toISOString();
+  const now = new Date();
+  const currentMondayStr = getMondayIsoDate(now);
+  const currentWeekStartIso = `${currentMondayStr}T00:00:00.000Z`;
   const userIds = optedInUsers.map((u) => u.id);
   const uPlaceholders = userIds.map((_, i) => `$${i + 1}`).join(", ");
   const dateParamIdx = userIds.length + 1;
 
+  // Fetch current week stats (Mon 00:00 -> now)
   const statsRows = await db.query<{
     user_id: string;
     total_attempted: number;
@@ -884,7 +866,7 @@ export async function getGroupStudyLeaderboard(
      FROM quiz_sessions
      WHERE user_id IN (${uPlaceholders}) AND created_at >= $${dateParamIdx}
      GROUP BY user_id`,
-    [...userIds, sinceIso]
+    [...userIds, currentWeekStartIso]
   );
 
   const statsMap = new Map<
@@ -897,6 +879,84 @@ export async function getGroupStudyLeaderboard(
       totalCorrect: Number(r.total_correct || 0),
       sessionsCount: Number(r.sessions_count || 0),
     });
+  }
+
+  // Compute consecutive #1 weeks streak across historical weeks (up to 26 weeks back)
+  const lookbackDate = new Date(`${currentMondayStr}T00:00:00.000Z`);
+  lookbackDate.setUTCDate(lookbackDate.getUTCDate() - 26 * 7);
+  const histRows = await db.query<{
+    user_id: string;
+    questions_attempted: number;
+    questions_correct: number;
+    created_at: string;
+  }>(
+    `SELECT user_id, questions_attempted, questions_correct, created_at
+     FROM quiz_sessions
+     WHERE user_id IN (${uPlaceholders}) AND created_at >= $${dateParamIdx}`,
+    [...userIds, lookbackDate.toISOString()]
+  );
+
+  const weeklyTotals = new Map<
+    string,
+    Map<string, { attempted: number; correct: number }>
+  >();
+  for (const row of histRows) {
+    const dt = new Date(row.created_at);
+    if (Number.isNaN(dt.getTime())) continue;
+    const wk = getMondayIsoDate(dt);
+    let wkMap = weeklyTotals.get(wk);
+    if (!wkMap) {
+      wkMap = new Map();
+      weeklyTotals.set(wk, wkMap);
+    }
+    const cur = wkMap.get(row.user_id) || { attempted: 0, correct: 0 };
+    cur.attempted += Number(row.questions_attempted || 0);
+    cur.correct += Number(row.questions_correct || 0);
+    wkMap.set(row.user_id, cur);
+  }
+
+  const getWeekWinnerId = (wk: string): string | null => {
+    const wkMap = weeklyTotals.get(wk);
+    if (!wkMap || wkMap.size === 0) return null;
+    let bestId: string | null = null;
+    let bestAttempted = 0;
+    let bestAcc = -1;
+    for (const [uid, st] of wkMap.entries()) {
+      if (st.attempted <= 0) continue;
+      const acc = Math.round((st.correct / st.attempted) * 100);
+      if (
+        st.attempted > bestAttempted ||
+        (st.attempted === bestAttempted && acc > bestAcc)
+      ) {
+        bestId = uid;
+        bestAttempted = st.attempted;
+        bestAcc = acc;
+      }
+    }
+    return bestId;
+  };
+
+  // Count consecutive weeks topped ending at currentWeek (if winner) or previousWeek
+  const streakByUser = new Map<string, number>();
+  const currentWinner = getWeekWinnerId(currentMondayStr);
+  const cursorDate = new Date(`${currentMondayStr}T00:00:00.000Z`);
+  if (!currentWinner) {
+    cursorDate.setUTCDate(cursorDate.getUTCDate() - 7);
+  }
+  const firstWinner = getWeekWinnerId(cursorDate.toISOString().slice(0, 10));
+  if (firstWinner) {
+    let count = 0;
+    const scan = new Date(cursorDate.getTime());
+    for (let i = 0; i < 26; i++) {
+      const wkStr = scan.toISOString().slice(0, 10);
+      if (getWeekWinnerId(wkStr) === firstWinner) {
+        count += 1;
+        scan.setUTCDate(scan.getUTCDate() - 7);
+      } else {
+        break;
+      }
+    }
+    streakByUser.set(firstWinner, count);
   }
 
   const entries: LeaderboardEntry[] = optedInUsers
@@ -918,6 +978,7 @@ export async function getGroupStudyLeaderboard(
         accuracyPct,
         sessionsCount: st.sessionsCount,
         isCurrentUser: u.id === userId,
+        topStreakWeeks: streakByUser.get(u.id) ?? 0,
       };
     })
     .sort(
@@ -927,5 +988,5 @@ export async function getGroupStudyLeaderboard(
         a.name.localeCompare(b.name)
     );
 
-  return { optedIn: myOptIn, groupNames, entries };
+  return { optedIn: myOptIn, groupNames: [], entries };
 }

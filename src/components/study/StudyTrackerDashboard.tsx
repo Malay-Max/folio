@@ -14,6 +14,14 @@ interface ChartBar {
   subLabel?: string;
 }
 
+interface HeatmapCell {
+  key: string;
+  label: string;
+  shortLabel: string;
+  seconds: number;
+  targetMet: boolean;
+}
+
 function formatDuration(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
   const hrs = Math.floor(s / 3600);
@@ -31,24 +39,22 @@ function daysSinceIso(dateStr: string | null): number | null {
   return Math.floor((today - target) / (86400 * 1000));
 }
 
-function buildDateRangeBars(
-  daysCount: number,
-  dailyMap: Map<string, { totalSeconds: number; sessionsCount: number }>
-): ChartBar[] {
-  const out: ChartBar[] = [];
-  const today = new Date();
-  for (let i = daysCount - 1; i >= 0; i--) {
-    const d = new Date(today.getTime() - i * 86400 * 1000);
-    const iso = d.toISOString().slice(0, 10);
-    const entry = dailyMap.get(iso);
-    out.push({
-      label: iso,
-      shortLabel: daysCount <= 7 ? iso.slice(5) : i % 5 === 0 || i === 0 ? iso.slice(5) : "",
-      seconds: entry?.totalSeconds ?? 0,
-      subLabel: entry ? `${entry.sessionsCount} session${entry.sessionsCount === 1 ? "" : "s"}` : "No study",
-    });
-  }
-  return out;
+function getMondayUtc(date: Date): Date {
+  const d = new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate()));
+  const day = d.getUTCDay();
+  const diff = day === 0 ? 6 : day - 1;
+  d.setUTCDate(d.getUTCDate() - diff);
+  return d;
+}
+
+function addDaysUtc(date: Date, days: number): Date {
+  const d = new Date(date.getTime());
+  d.setUTCDate(d.getUTCDate() + days);
+  return d;
+}
+
+function toIsoDate(date: Date): string {
+  return date.toISOString().slice(0, 10);
 }
 
 function HistoricBarChart({
@@ -196,12 +202,167 @@ function HistoricBarChart({
   );
 }
 
-const TIMEFRAME_LABELS: Record<Timeframe, string> = {
-  day: "Today",
-  week: "Last 7 Days",
-  month: "Last 30 Days",
-  all: "All-Time",
-};
+function heatIntensityClass(seconds: number, maxSeconds: number): string {
+  if (seconds <= 0 || maxSeconds <= 0) {
+    return "bg-surface-container text-on-surface-variant/60";
+  }
+  const ratio = seconds / maxSeconds;
+  if (ratio >= 0.75) return "bg-primary text-on-primary";
+  if (ratio >= 0.45) return "bg-primary/70 text-on-primary";
+  if (ratio >= 0.2) return "bg-primary/40 text-on-surface";
+  return "bg-primary/20 text-on-surface";
+}
+
+function StudyHeatmap({
+  timeframe,
+  cells,
+  weeksGrid,
+  hasTarget,
+}: {
+  timeframe: Timeframe;
+  cells: HeatmapCell[];
+  weeksGrid: HeatmapCell[][];
+  hasTarget: boolean;
+}) {
+  const [hovered, setHovered] = useState<HeatmapCell | null>(null);
+  const allCells = timeframe === "all" ? weeksGrid.flat() : cells;
+  const maxSec = Math.max(1, ...allCells.map((c) => c.seconds));
+
+  return (
+    <div className="space-y-2.5">
+      <div className="min-h-5 flex flex-wrap items-center justify-between gap-2 text-[11px] text-on-surface-variant">
+        {hovered ? (
+          <span className="text-on-surface font-medium">
+            <span className="font-mono">{hovered.label}</span>:{" "}
+            <strong className="text-primary">{formatDuration(hovered.seconds)}</strong>
+            {hovered.targetMet && (
+              <span className="ml-1.5 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 font-semibold text-[10px]">
+                ✓ Target Met
+              </span>
+            )}
+          </span>
+        ) : (
+          <span>Hover or tap a cell to inspect</span>
+        )}
+
+        <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1">
+            <span>Less</span>
+            <span className="w-2.5 h-2.5 rounded-xs bg-surface-container" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-primary/25" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-primary/55" />
+            <span className="w-2.5 h-2.5 rounded-xs bg-primary" />
+            <span>More</span>
+          </div>
+          {hasTarget && timeframe !== "day" && (
+            <span className="inline-flex items-center gap-1 text-emerald-600 font-medium">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              Target met
+            </span>
+          )}
+        </div>
+      </div>
+
+      {timeframe === "day" && (
+        <div className="grid grid-cols-6 sm:grid-cols-8 gap-1.5">
+          {cells.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onMouseEnter={() => setHovered(c)}
+              onClick={() => setHovered(c)}
+              className={`h-9 rounded-lg flex flex-col items-center justify-center text-[10px] font-mono transition-transform hover:scale-105 ${heatIntensityClass(c.seconds, maxSec)}`}
+            >
+              <span>{c.shortLabel}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {timeframe === "week" && (
+        <div className="grid grid-cols-7 gap-1.5">
+          {cells.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onMouseEnter={() => setHovered(c)}
+              onClick={() => setHovered(c)}
+              className={`relative h-14 rounded-xl flex flex-col items-center justify-center gap-0.5 text-[11px] font-mono transition-transform hover:scale-[1.03] ${
+                c.targetMet ? "ring-2 ring-emerald-500/80" : ""
+              } ${heatIntensityClass(c.seconds, maxSec)}`}
+            >
+              {c.targetMet && (
+                <span
+                  title="Daily target met"
+                  className="absolute top-1 right-1 w-3.5 h-3.5 rounded-full bg-emerald-500 text-white text-[9px] flex items-center justify-center font-sans font-bold"
+                >
+                  ✓
+                </span>
+              )}
+              <span className="font-sans font-semibold">{c.shortLabel}</span>
+              <span className="text-[10px] opacity-85">
+                {c.seconds > 0 ? formatDuration(c.seconds) : "—"}
+              </span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {timeframe === "month" && (
+        <div className="grid grid-cols-7 gap-1">
+          {cells.map((c) => (
+            <button
+              key={c.key}
+              type="button"
+              onMouseEnter={() => setHovered(c)}
+              onClick={() => setHovered(c)}
+              className={`relative h-9 rounded-lg flex items-center justify-center text-[11px] font-mono transition-transform hover:scale-105 ${
+                c.targetMet ? "ring-1 ring-emerald-500" : ""
+              } ${heatIntensityClass(c.seconds, maxSec)}`}
+            >
+              <span>{c.shortLabel}</span>
+              {c.targetMet && (
+                <span
+                  title="Daily target met"
+                  className="absolute top-0.5 right-0.5 w-2 h-2 rounded-full bg-emerald-500"
+                />
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {timeframe === "all" && (
+        <div className="overflow-x-auto pb-1">
+          <div className="inline-flex gap-1 min-w-full">
+            {weeksGrid.map((weekCol, wIdx) => (
+              <div key={wIdx} className="flex flex-col gap-1 shrink-0">
+                {weekCol.map((c) => (
+                  <button
+                    key={c.key}
+                    type="button"
+                    onMouseEnter={() => setHovered(c)}
+                    onClick={() => setHovered(c)}
+                    title={`${c.label}: ${formatDuration(c.seconds)}${c.targetMet ? " (Target Met)" : ""}`}
+                    className={`relative w-4 h-4 rounded-[3px] transition-transform hover:scale-125 ${
+                      c.targetMet ? "ring-1 ring-emerald-500" : ""
+                    } ${heatIntensityClass(c.seconds, maxSec)}`}
+                  >
+                    {c.targetMet && (
+                      <span className="absolute -top-0.5 -right-0.5 w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                    )}
+                  </button>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+const WEEKDAY_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
 export function StudyTrackerDashboard({
   initialData,
@@ -218,11 +379,16 @@ export function StudyTrackerDashboard({
       ""
   );
   const [timeframe, setTimeframe] = useState<Timeframe>("week");
+  const [periodOffset, setPeriodOffset] = useState<number>(0);
   const [refreshing, setRefreshing] = useState(false);
   const [showSetup, setShowSetup] = useState(false);
   const [copied, setCopied] = useState(false);
-  // Subunits minimized by default: user clicks a subject to expand
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
+
+  const handleTimeframeChange = (tf: Timeframe) => {
+    setTimeframe(tf);
+    setPeriodOffset(0);
+  };
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -242,9 +408,8 @@ export function StudyTrackerDashboard({
     [data.goals, selectedGoalId]
   );
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const weekAgoStr = new Date(Date.now() - 7 * 86400 * 1000).toISOString().slice(0, 10);
-  const monthAgoStr = new Date(Date.now() - 30 * 86400 * 1000).toISOString().slice(0, 10);
+  const now = new Date();
+  const weekAgoStr = toIsoDate(addDaysUtc(now, -7));
 
   // Sessions scoped strictly to the selected Goal
   const goalSessions = useMemo(() => {
@@ -252,13 +417,50 @@ export function StudyTrackerDashboard({
     return data.recentSessions.filter((s) => s.goalId === selectedGoal.id);
   }, [data.recentSessions, selectedGoal]);
 
-  // Sessions scoped to BOTH selected Goal AND selected Timeframe
+  // Period bounds & label based on (timeframe, periodOffset)
+  const periodInfo = useMemo(() => {
+    const todayUtc = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate())
+    );
+    if (timeframe === "day") {
+      const target = addDaysUtc(todayUtc, periodOffset);
+      const iso = toIsoDate(target);
+      return { startStr: iso, endStr: iso, label: iso };
+    }
+    if (timeframe === "week") {
+      const thisMon = getMondayUtc(todayUtc);
+      const start = addDaysUtc(thisMon, periodOffset * 7);
+      const end = addDaysUtc(start, 6);
+      const startStr = toIsoDate(start);
+      const endStr = toIsoDate(end);
+      return { startStr, endStr, label: `${startStr} – ${endStr}` };
+    }
+    if (timeframe === "month") {
+      const targetMonth = new Date(
+        Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + periodOffset, 1)
+      );
+      const y = targetMonth.getUTCFullYear();
+      const m = targetMonth.getUTCMonth();
+      const daysInMonth = new Date(Date.UTC(y, m + 1, 0)).getUTCDate();
+      const startStr = `${y}-${String(m + 1).padStart(2, "0")}-01`;
+      const endStr = `${y}-${String(m + 1).padStart(2, "0")}-${String(daysInMonth).padStart(2, "0")}`;
+      const label = targetMonth.toLocaleString("en-US", {
+        month: "long",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+      return { startStr, endStr, label, daysInMonth, year: y, month: m };
+    }
+    return { startStr: "", endStr: "9999-12-31", label: "All-Time" };
+  }, [timeframe, periodOffset, now]);
+
+  // Sessions scoped to BOTH selected Goal AND selected period
   const timeframeGoalSessions = useMemo(() => {
-    if (timeframe === "day") return goalSessions.filter((s) => s.date === todayStr);
-    if (timeframe === "week") return goalSessions.filter((s) => s.date >= weekAgoStr);
-    if (timeframe === "month") return goalSessions.filter((s) => s.date >= monthAgoStr);
-    return goalSessions;
-  }, [goalSessions, timeframe, todayStr, weekAgoStr, monthAgoStr]);
+    if (timeframe === "all") return goalSessions;
+    return goalSessions.filter(
+      (s) => s.date >= periodInfo.startStr && s.date <= periodInfo.endStr
+    );
+  }, [goalSessions, timeframe, periodInfo]);
 
   const goalWeekSeconds = useMemo(
     () =>
@@ -279,6 +481,10 @@ export function StudyTrackerDashboard({
     return map;
   }, [goalSessions]);
 
+  const primaryDailyTargetSec = selectedGoal?.dailyTargetMinutes
+    ? selectedGoal.dailyTargetMinutes * 60
+    : null;
+
   const chartBars = useMemo<ChartBar[]>(() => {
     if (timeframe === "day") {
       const buckets = Array.from({ length: 24 }, () => 0);
@@ -292,10 +498,34 @@ export function StudyTrackerDashboard({
       }));
     }
     if (timeframe === "week") {
-      return buildDateRangeBars(7, goalDailyMap);
+      const start = new Date(`${periodInfo.startStr}T00:00:00Z`);
+      return Array.from({ length: 7 }, (_, i) => {
+        const d = addDaysUtc(start, i);
+        const iso = toIsoDate(d);
+        const entry = goalDailyMap.get(iso);
+        return {
+          label: `${WEEKDAY_SHORT[i]} (${iso})`,
+          shortLabel: WEEKDAY_SHORT[i],
+          seconds: entry?.totalSeconds ?? 0,
+          subLabel: entry ? `${entry.sessionsCount} session${entry.sessionsCount === 1 ? "" : "s"}` : "No study",
+        };
+      });
     }
     if (timeframe === "month") {
-      return buildDateRangeBars(30, goalDailyMap);
+      const days = periodInfo.daysInMonth ?? 30;
+      const y = periodInfo.year!;
+      const m = periodInfo.month!;
+      return Array.from({ length: days }, (_, idx) => {
+        const dayNum = idx + 1;
+        const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+        const entry = goalDailyMap.get(iso);
+        return {
+          label: iso,
+          shortLabel: dayNum === 1 || dayNum % 5 === 0 ? String(dayNum) : "",
+          seconds: entry?.totalSeconds ?? 0,
+          subLabel: entry ? `${entry.sessionsCount} session${entry.sessionsCount === 1 ? "" : "s"}` : "No study",
+        };
+      });
     }
     // All-Time aggregated by YYYY-MM
     const monthly = new Map<string, { seconds: number; sessions: number }>();
@@ -314,24 +544,108 @@ export function StudyTrackerDashboard({
         seconds: info.seconds,
         subLabel: `${info.sessions} sessions`,
       }));
-  }, [timeframe, timeframeGoalSessions, goalDailyMap]);
+  }, [timeframe, timeframeGoalSessions, goalDailyMap, periodInfo]);
 
-  const scopedHourlyBars = useMemo<ChartBar[]>(() => {
-    const buckets = Array.from({ length: 24 }, () => 0);
-    for (const s of timeframeGoalSessions) {
-      buckets[s.startHour] += s.durationSeconds;
+  // Dynamic Heatmap Data (24h for Day, 7d for Week, 30/31d for Month, N weeks for All-Time)
+  const heatmapData = useMemo<{
+    cells: HeatmapCell[];
+    weeksGrid: HeatmapCell[][];
+  }>(() => {
+    const isTargetMet = (sec: number) =>
+      Boolean(primaryDailyTargetSec && primaryDailyTargetSec > 0 && sec >= primaryDailyTargetSec);
+
+    if (timeframe === "day") {
+      const buckets = Array.from({ length: 24 }, () => 0);
+      for (const s of timeframeGoalSessions) {
+        buckets[s.startHour] += s.durationSeconds;
+      }
+      return {
+        cells: buckets.map((sec, hr) => ({
+          key: `h-${hr}`,
+          label: `${periodInfo.label} · ${String(hr).padStart(2, "0")}:00`,
+          shortLabel: `${String(hr).padStart(2, "0")}h`,
+          seconds: sec,
+          targetMet: false,
+        })),
+        weeksGrid: [],
+      };
     }
-    return buckets.map((sec, hr) => ({
-      label: `${String(hr).padStart(2, "0")}:00`,
-      shortLabel: hr % 4 === 0 ? `${String(hr).padStart(2, "0")}h` : "",
-      seconds: sec,
-    }));
-  }, [timeframeGoalSessions]);
+
+    if (timeframe === "week") {
+      const start = new Date(`${periodInfo.startStr}T00:00:00Z`);
+      return {
+        cells: Array.from({ length: 7 }, (_, i) => {
+          const iso = toIsoDate(addDaysUtc(start, i));
+          const sec = goalDailyMap.get(iso)?.totalSeconds ?? 0;
+          return {
+            key: iso,
+            label: `${WEEKDAY_SHORT[i]} ${iso}`,
+            shortLabel: WEEKDAY_SHORT[i],
+            seconds: sec,
+            targetMet: isTargetMet(sec),
+          };
+        }),
+        weeksGrid: [],
+      };
+    }
+
+    if (timeframe === "month") {
+      const days = periodInfo.daysInMonth ?? 30;
+      const y = periodInfo.year!;
+      const m = periodInfo.month!;
+      return {
+        cells: Array.from({ length: days }, (_, idx) => {
+          const dayNum = idx + 1;
+          const iso = `${y}-${String(m + 1).padStart(2, "0")}-${String(dayNum).padStart(2, "0")}`;
+          const sec = goalDailyMap.get(iso)?.totalSeconds ?? 0;
+          return {
+            key: iso,
+            label: iso,
+            shortLabel: String(dayNum),
+            seconds: sec,
+            targetMet: isTargetMet(sec),
+          };
+        }),
+        weeksGrid: [],
+      };
+    }
+
+    // All-Time: N weeks from earliest session Monday up to current week Monday
+    const dates = Array.from(goalDailyMap.keys()).sort();
+    const todayMon = getMondayUtc(now);
+    const startMon =
+      dates.length > 0 ? getMondayUtc(new Date(`${dates[0]}T00:00:00Z`)) : todayMon;
+    const totalWeeks = Math.max(
+      1,
+      Math.min(
+        104,
+        Math.floor((todayMon.getTime() - startMon.getTime()) / (7 * 86400 * 1000)) + 1
+      )
+    );
+    const weeksGrid: HeatmapCell[][] = [];
+    for (let w = 0; w < totalWeeks; w++) {
+      const wkStart = addDaysUtc(startMon, w * 7);
+      const col: HeatmapCell[] = [];
+      for (let d = 0; d < 7; d++) {
+        const iso = toIsoDate(addDaysUtc(wkStart, d));
+        const sec = goalDailyMap.get(iso)?.totalSeconds ?? 0;
+        col.push({
+          key: iso,
+          label: `${WEEKDAY_SHORT[d]} ${iso}`,
+          shortLabel: iso.slice(5),
+          seconds: sec,
+          targetMet: isTargetMet(sec),
+        });
+      }
+      weeksGrid.push(col);
+    }
+    return { cells: [], weeksGrid };
+  }, [timeframe, timeframeGoalSessions, goalDailyMap, periodInfo, primaryDailyTargetSec, now]);
 
   const scopedActivityBreakdown = useMemo(() => {
     const map = new Map<string, { seconds: number; count: number }>();
     for (const s of timeframeGoalSessions) {
-      const key = (s.activityType || "untagged").toLowerCase();
+      const key = (s.activityType || "reading").toLowerCase();
       const cur = map.get(key) || { seconds: 0, count: 0 };
       cur.seconds += s.durationSeconds;
       cur.count += 1;
@@ -341,10 +655,6 @@ export function StudyTrackerDashboard({
       .map(([type, info]) => ({ type, seconds: info.seconds, count: info.count }))
       .sort((a, b) => b.seconds - a.seconds);
   }, [timeframeGoalSessions]);
-
-  const primaryDailyTargetSec = selectedGoal?.dailyTargetMinutes
-    ? selectedGoal.dailyTargetMinutes * 60
-    : null;
 
   const telemetry = data.deviceTelemetry;
   const maxActSec = Math.max(1, ...scopedActivityBreakdown.map((a) => a.seconds));
@@ -358,6 +668,11 @@ export function StudyTrackerDashboard({
       : 0;
   const targetMet =
     targetSec > 0 && selectedGoal ? selectedGoal.todaySeconds >= targetSec : false;
+
+  const periodTotalSeconds = useMemo(
+    () => timeframeGoalSessions.reduce((sum, s) => sum + s.durationSeconds, 0),
+    [timeframeGoalSessions]
+  );
 
   return (
     <div className="px-4 md:px-space-lg py-space-md md:py-space-lg flex justify-center">
@@ -526,7 +841,7 @@ export function StudyTrackerDashboard({
               </div>
             </div>
 
-            {/* Historic Study Time Chart */}
+            {/* Historic Study Time Chart with Period Navigation */}
             <section id="sec-charts" className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div>
@@ -534,31 +849,72 @@ export function StudyTrackerDashboard({
                     Historic Study Time — {selectedGoal.name}
                   </h2>
                   <p className="text-xs text-on-surface-variant">
-                    Filter charts, study hours, and activity breakdown by timeframe.
+                    {periodInfo.label} ·{" "}
+                    <strong className="text-on-surface">
+                      {formatDuration(periodTotalSeconds)}
+                    </strong>{" "}
+                    logged
                   </p>
                 </div>
-                <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant/30 text-xs">
-                  {(
-                    [
-                      { id: "day", label: "Day" },
-                      { id: "week", label: "Week" },
-                      { id: "month", label: "Month" },
-                      { id: "all", label: "All-Time" },
-                    ] as const
-                  ).map((t) => (
-                    <button
-                      key={t.id}
-                      type="button"
-                      onClick={() => setTimeframe(t.id)}
-                      className={`px-3 py-1 rounded-lg font-semibold transition-colors ${
-                        timeframe === t.id
-                          ? "bg-primary text-on-primary"
-                          : "text-on-surface-variant hover:text-on-surface"
-                      }`}
-                    >
-                      {t.label}
-                    </button>
-                  ))}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  {timeframe !== "all" && (
+                    <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant/30 text-xs">
+                      <button
+                        type="button"
+                        aria-label="Previous period"
+                        onClick={() => setPeriodOffset((o) => o - 1)}
+                        className="w-7 h-7 rounded-lg hover:bg-surface-container flex items-center justify-center text-on-surface"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">
+                          chevron_left
+                        </span>
+                      </button>
+                      <button
+                        type="button"
+                        disabled={periodOffset === 0}
+                        onClick={() => setPeriodOffset(0)}
+                        className="px-2 py-1 rounded-lg hover:bg-surface-container text-[11px] font-medium text-on-surface disabled:opacity-40"
+                      >
+                        Current
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Next period"
+                        disabled={periodOffset >= 0}
+                        onClick={() => setPeriodOffset((o) => Math.min(0, o + 1))}
+                        className="w-7 h-7 rounded-lg hover:bg-surface-container flex items-center justify-center text-on-surface disabled:opacity-35"
+                      >
+                        <span className="material-symbols-outlined text-[16px]">
+                          chevron_right
+                        </span>
+                      </button>
+                    </div>
+                  )}
+
+                  <div className="flex items-center gap-1 bg-surface-container-lowest p-1 rounded-xl border border-outline-variant/30 text-xs">
+                    {(
+                      [
+                        { id: "day", label: "Day" },
+                        { id: "week", label: "Week" },
+                        { id: "month", label: "Month" },
+                        { id: "all", label: "All-Time" },
+                      ] as const
+                    ).map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        onClick={() => handleTimeframeChange(t.id)}
+                        className={`px-3 py-1 rounded-lg font-semibold transition-colors ${
+                          timeframe === t.id
+                            ? "bg-primary text-on-primary"
+                            : "text-on-surface-variant hover:text-on-surface"
+                        }`}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
+                  </div>
                 </div>
               </div>
 
@@ -568,22 +924,27 @@ export function StudyTrackerDashboard({
               />
             </section>
 
-            {/* Scoped Study by Hour & Activity Breakdown */}
+            {/* Dynamic Study Heatmap & Activity Breakdown */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-2">
+              <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-2.5">
                 <h3 className="font-headline-sm text-sm text-on-surface">
-                  Study by Hour ({TIMEFRAME_LABELS[timeframe]})
+                  Study Heatmap ({periodInfo.label})
                 </h3>
-                <HistoricBarChart bars={scopedHourlyBars} />
+                <StudyHeatmap
+                  timeframe={timeframe}
+                  cells={heatmapData.cells}
+                  weeksGrid={heatmapData.weeksGrid}
+                  hasTarget={Boolean(primaryDailyTargetSec && primaryDailyTargetSec > 0)}
+                />
               </div>
 
               <div className="p-4 rounded-xl bg-surface-container-low/40 border border-outline-variant/40 space-y-3">
                 <h3 className="font-headline-sm text-sm text-on-surface">
-                  Activity Breakdown ({TIMEFRAME_LABELS[timeframe]})
+                  Activity Breakdown ({periodInfo.label})
                 </h3>
                 {scopedActivityBreakdown.length === 0 ? (
                   <div className="text-xs text-on-surface-variant py-6 text-center">
-                    No sessions recorded in this timeframe.
+                    No sessions recorded in this period.
                   </div>
                 ) : (
                   <div className="space-y-2.5">
@@ -592,7 +953,7 @@ export function StudyTrackerDashboard({
                       return (
                         <div key={act.type} className="space-y-1 text-xs">
                           <div className="flex items-center justify-between gap-2">
-                            <span className="font-semibold uppercase text-on-surface">
+                            <span className="font-semibold capitalize text-on-surface">
                               {act.type}
                             </span>
                             <span className="font-mono text-on-surface-variant tabular-nums">

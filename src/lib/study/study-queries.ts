@@ -1015,7 +1015,7 @@ export async function getUserStudyDashboardData(
       hourlyToday[hr] += dur;
     }
 
-    const actKey = (s.activity_type || "untagged").toLowerCase();
+    const actKey = (s.activity_type || "reading").toLowerCase();
     const actEntry = activityMap.get(actKey) || { seconds: 0, count: 0 };
     actEntry.seconds += dur;
     actEntry.count += 1;

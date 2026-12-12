@@ -30,33 +30,33 @@ export function MermaidZoomModal({
       onClick={onClose}
     >
       <div
-        className="flex items-center justify-between px-4 py-3 bg-surface-container-lowest border-b border-outline-variant/40"
+        className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-4 sm:py-3 bg-surface-container-lowest border-b border-outline-variant/40"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-2">
-          <span className="material-symbols-outlined text-primary">
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="material-symbols-outlined text-primary shrink-0">
             account_tree
           </span>
-          <span className="font-headline-sm text-headline-sm text-on-surface">
-            Interactive Diagram Viewer
+          <span className="font-headline-sm text-sm sm:text-headline-sm text-on-surface truncate">
+            Diagram Viewer
           </span>
         </div>
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1 sm:gap-1.5 shrink-0 ml-auto">
           <button
             type="button"
             onClick={() => setScale((s) => Math.max(0.4, Number((s - 0.25).toFixed(2))))}
-            className="w-10 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface"
             aria-label="Zoom out"
           >
             <span className="material-symbols-outlined text-[18px]">zoom_out</span>
           </button>
-          <span className="font-code-inline text-xs px-2 text-on-surface-variant tabular-nums">
+          <span className="font-code-inline text-xs px-1.5 sm:px-2 text-on-surface-variant tabular-nums">
             {Math.round(scale * 100)}%
           </span>
           <button
             type="button"
             onClick={() => setScale((s) => Math.min(4, Number((s + 0.25).toFixed(2))))}
-            className="w-10 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface"
             aria-label="Zoom in"
           >
             <span className="material-symbols-outlined text-[18px]">zoom_in</span>
@@ -67,14 +67,15 @@ export function MermaidZoomModal({
               setScale(1);
               setOffset({ x: 0, y: 0 });
             }}
-            className="px-3 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container font-ui-label-sm text-on-surface"
+            className="px-2.5 sm:px-3 h-9 sm:h-10 rounded-lg bg-surface-container-low hover:bg-surface-container font-ui-label-sm text-on-surface"
           >
             Reset
           </button>
           <button
             type="button"
             onClick={downloadSvg}
-            className="px-3 h-10 rounded-lg bg-primary text-on-primary font-ui-label-sm flex items-center gap-1"
+            className="px-2.5 sm:px-3 h-9 sm:h-10 rounded-lg bg-primary text-on-primary font-ui-label-sm flex items-center gap-1"
+            aria-label="Download SVG"
           >
             <span className="material-symbols-outlined text-[16px]">download</span>
             <span className="hidden sm:inline">SVG</span>
@@ -82,7 +83,7 @@ export function MermaidZoomModal({
           <button
             type="button"
             onClick={onClose}
-            className="w-10 h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface"
+            className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-surface-container-low hover:bg-surface-container flex items-center justify-center text-on-surface shrink-0"
             aria-label="Close modal"
           >
             <span className="material-symbols-outlined">close</span>

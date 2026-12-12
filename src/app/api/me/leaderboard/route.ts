@@ -10,6 +10,6 @@ export async function GET() {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const data = await getGroupStudyLeaderboard(user.id, 7);
+  const data = await getGroupStudyLeaderboard(user.id);
   return NextResponse.json(data, { headers: { "Cache-Control": "no-store" } });
 }

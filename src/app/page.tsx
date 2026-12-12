@@ -43,7 +43,7 @@ export default async function HomePage() {
     getRecentReadingItem(user.id, ctx),
     activeRepo ? getRecentSyncJobs(activeRepo.id) : Promise.resolve([]),
     getReviewDueItems(user.id, ctx, 6),
-    getGroupStudyLeaderboard(user.id, 7),
+    getGroupStudyLeaderboard(user.id),
     getErrorNotebookSummary(user.id),
     user.studySyncEnabled
       ? getUserStudyDashboardData(getDb(), user.id)
@@ -121,7 +121,7 @@ export default async function HomePage() {
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
           <span className="font-code-block text-code-block">4.</span>
-          <span className="truncate">Group Leaderboard</span>
+          <span className="truncate">Study Leaderboard</span>
         </a>
         {user.studySyncEnabled && (
           <a

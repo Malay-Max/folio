@@ -5,15 +5,13 @@ import type { LeaderboardEntry } from "@/lib/types";
 
 export function GroupLeaderboardCard({
   initialOptedIn,
-  initialGroupNames,
   initialEntries,
 }: {
   initialOptedIn: boolean;
-  initialGroupNames: string[];
+  initialGroupNames?: string[];
   initialEntries: LeaderboardEntry[];
 }) {
   const [optedIn, setOptedIn] = useState(initialOptedIn);
-  const [groupNames, setGroupNames] = useState(initialGroupNames);
   const [entries, setEntries] = useState(initialEntries);
   const [toggling, setToggling] = useState(false);
 
@@ -32,11 +30,9 @@ export function GroupLeaderboardCard({
         if (lbRes.ok) {
           const data = (await lbRes.json()) as {
             optedIn: boolean;
-            groupNames: string[];
             entries: LeaderboardEntry[];
           };
           setOptedIn(data.optedIn);
-          setGroupNames(data.groupNames);
           setEntries(data.entries);
         }
       }
@@ -53,16 +49,11 @@ export function GroupLeaderboardCard({
       <div className="flex items-center justify-between gap-2 flex-wrap">
         <div className="flex items-center gap-2">
           <h2 className="font-headline-sm text-headline-sm text-on-surface">
-            Group Study Leaderboard
+            Study Leaderboard
           </h2>
           <span className="font-ui-label-sm text-[11px] text-on-surface-variant bg-surface-container px-2 py-0.5 rounded-full">
-            Last 7 days
+            This Week (Mon–Sun)
           </span>
-          {groupNames.length > 0 && (
-            <span className="hidden sm:inline font-ui-label-sm text-[11px] text-primary bg-primary-fixed px-2 py-0.5 rounded-full">
-              {groupNames.join(", ")}
-            </span>
-          )}
         </div>
 
         <button
@@ -115,11 +106,19 @@ export function GroupLeaderboardCard({
                   {idx + 1}
                 </span>
                 <div className="min-w-0">
-                  <div className="text-sm font-semibold text-on-surface truncate">
-                    {entry.name}
+                  <div className="text-sm font-semibold text-on-surface truncate flex items-center gap-1.5">
+                    <span className="truncate">{entry.name}</span>
                     {entry.isCurrentUser && (
-                      <span className="ml-1.5 text-[11px] font-medium text-primary">
+                      <span className="text-[11px] font-medium text-primary shrink-0">
                         (You)
+                      </span>
+                    )}
+                    {(entry.topStreakWeeks ?? 0) > 0 && (
+                      <span
+                        title={`Topped leaderboard ${entry.topStreakWeeks} consecutive week(s)`}
+                        className="px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-mono font-bold shrink-0"
+                      >
+                        🔥 {entry.topStreakWeeks}w #1
                       </span>
                     )}
                   </div>

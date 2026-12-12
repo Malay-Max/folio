@@ -415,6 +415,17 @@
   background: rgb(var(--gf-primary-fixed) / 0.45);
 }
 
+.gf-highlight {
+  background: rgba(250, 204, 21, 0.38);
+  color: inherit;
+  padding: 0.05em 0.25em;
+  border-radius: 0.25rem;
+}
+
+[data-theme="dark"] .gf-highlight {
+  background: rgba(250, 204, 21, 0.24);
+}
+
 /* Hide scrollbars across the app except inside note code/tables/equations */
 *,
 *::before,

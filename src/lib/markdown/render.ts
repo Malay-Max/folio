@@ -118,6 +118,12 @@ function preprocessStudyMarkdown(
             );
             return `[${label}](${resolved})`;
           });
+
+          // Obsidian/Markdown ==highlight== syntax
+          out = out.replace(
+            /==([^\n=](?:[^\n]*?[^\n=])?)==/g,
+            '<mark class="gf-highlight">$1</mark>'
+          );
         }
         return out;
       })
@@ -217,6 +223,7 @@ const SANITIZE_SCHEMA: any = {
     ...(defaultSchema.tagNames || []),
     "details",
     "summary",
+    "mark",
     "span",
     "div",
     "section",

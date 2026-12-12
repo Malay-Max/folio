@@ -183,4 +183,5 @@ export interface LeaderboardEntry {
   accuracyPct: number;
   sessionsCount: number;
   isCurrentUser: boolean;
+  topStreakWeeks?: number;
 }

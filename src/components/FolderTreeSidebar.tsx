@@ -135,7 +135,7 @@ function TreeBranch({
               : "image"}
         </span>
         <span className="truncate font-ui-body text-ui-body">
-          {node.name}
+          {node.name.replace(/\.(md|markdown|mdx)$/i, "")}
         </span>
       </>
     );
