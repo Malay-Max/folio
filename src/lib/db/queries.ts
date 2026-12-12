@@ -852,33 +852,83 @@ export async function getGroupStudyLeaderboard(
   const uPlaceholders = userIds.map((_, i) => `$${i + 1}`).join(", ");
   const dateParamIdx = userIds.length + 1;
 
-  // Fetch current week stats (Mon 00:00 -> now)
-  const statsRows = await db.query<{
+  // Fetch current week individual quiz sessions (Mon 00:00 -> now)
+  const weekSessions = await db.query<{
     user_id: string;
-    total_attempted: number;
-    total_correct: number;
-    sessions_count: number;
+    path: string;
+    questions_attempted: number;
+    questions_correct: number;
+    accuracy_pct: number;
+    created_at: string;
   }>(
-    `SELECT user_id,
-            COALESCE(SUM(questions_attempted), 0) as total_attempted,
-            COALESCE(SUM(questions_correct), 0) as total_correct,
-            COUNT(*) as sessions_count
+    `SELECT user_id, path, questions_attempted, questions_correct, accuracy_pct, created_at
      FROM quiz_sessions
-     WHERE user_id IN (${uPlaceholders}) AND created_at >= $${dateParamIdx}
-     GROUP BY user_id`,
+     WHERE user_id IN (${uPlaceholders}) AND created_at >= $${dateParamIdx}`,
     [...userIds, currentWeekStartIso]
   );
 
+  const formatTopicLabel = (rawPath: string): string => {
+    if (!rawPath || rawPath === "__practice__" || rawPath.startsWith("__")) {
+      return "Custom Mock / Quiz";
+    }
+    const clean = rawPath.replace(/\.(md|markdown|mdx)$/i, "");
+    const parts = clean.split("/").filter(Boolean);
+    if (parts.length >= 2) {
+      return `${parts[parts.length - 2]} / ${parts[parts.length - 1]}`;
+    }
+    return parts[0] || clean;
+  };
+
   const statsMap = new Map<
     string,
-    { totalAttempted: number; totalCorrect: number; sessionsCount: number }
+    {
+      totalAttempted: number;
+      totalCorrect: number;
+      sessionsCount: number;
+      bestScorePct: number;
+      sumScorePct: number;
+      activeDays: boolean[];
+      topicMap: Map<string, { attempted: number; correct: number }>;
+    }
   >();
-  for (const r of statsRows) {
-    statsMap.set(r.user_id, {
-      totalAttempted: Number(r.total_attempted || 0),
-      totalCorrect: Number(r.total_correct || 0),
-      sessionsCount: Number(r.sessions_count || 0),
-    });
+
+  for (const r of weekSessions) {
+    let entry = statsMap.get(r.user_id);
+    if (!entry) {
+      entry = {
+        totalAttempted: 0,
+        totalCorrect: 0,
+        sessionsCount: 0,
+        bestScorePct: 0,
+        sumScorePct: 0,
+        activeDays: [false, false, false, false, false, false, false],
+        topicMap: new Map(),
+      };
+      statsMap.set(r.user_id, entry);
+    }
+
+    const att = Number(r.questions_attempted || 0);
+    const cor = Number(r.questions_correct || 0);
+    const acc = Number(r.accuracy_pct || 0);
+
+    entry.totalAttempted += att;
+    entry.totalCorrect += cor;
+    entry.sessionsCount += 1;
+    if (acc > entry.bestScorePct) entry.bestScorePct = acc;
+    entry.sumScorePct += acc;
+
+    const dt = new Date(r.created_at);
+    if (!Number.isNaN(dt.getTime())) {
+      const utcDay = dt.getUTCDay(); // 0=Sun..6=Sat
+      const monIdx = utcDay === 0 ? 6 : utcDay - 1;
+      entry.activeDays[monIdx] = true;
+    }
+
+    const topicLabel = formatTopicLabel(r.path);
+    const tCur = entry.topicMap.get(topicLabel) || { attempted: 0, correct: 0 };
+    tCur.attempted += att;
+    tCur.correct += cor;
+    entry.topicMap.set(topicLabel, tCur);
   }
 
   // Compute consecutive #1 weeks streak across historical weeks (up to 26 weeks back)
@@ -961,24 +1011,53 @@ export async function getGroupStudyLeaderboard(
 
   const entries: LeaderboardEntry[] = optedInUsers
     .map((u) => {
-      const st = statsMap.get(u.id) ?? {
-        totalAttempted: 0,
-        totalCorrect: 0,
-        sessionsCount: 0,
-      };
+      const st = statsMap.get(u.id);
+      const totalAttempted = st?.totalAttempted ?? 0;
+      const totalCorrect = st?.totalCorrect ?? 0;
+      const sessionsCount = st?.sessionsCount ?? 0;
       const accuracyPct =
-        st.totalAttempted > 0
-          ? Math.round((st.totalCorrect / st.totalAttempted) * 100)
+        totalAttempted > 0
+          ? Math.round((totalCorrect / totalAttempted) * 100)
           : 0;
+      const activeDays = st?.activeDays ?? [
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+        false,
+      ];
+      const activeDaysCount = activeDays.filter(Boolean).length;
+      const topTopics = st
+        ? Array.from(st.topicMap.entries())
+            .map(([label, t]) => ({
+              label,
+              attempted: t.attempted,
+              accuracyPct:
+                t.attempted > 0 ? Math.round((t.correct / t.attempted) * 100) : 0,
+            }))
+            .sort((a, b) => b.attempted - a.attempted)
+            .slice(0, 3)
+        : [];
+
       return {
         userId: u.id,
         name: u.name,
-        totalAttempted: st.totalAttempted,
-        totalCorrect: st.totalCorrect,
+        totalAttempted,
+        totalCorrect,
         accuracyPct,
-        sessionsCount: st.sessionsCount,
+        sessionsCount,
         isCurrentUser: u.id === userId,
         topStreakWeeks: streakByUser.get(u.id) ?? 0,
+        bestScorePct: st?.bestScorePct ?? 0,
+        avgScorePct:
+          sessionsCount > 0 ? Math.round((st?.sumScorePct ?? 0) / sessionsCount) : 0,
+        activeDays,
+        activeDaysCount,
+        avgQuestionsPerActiveDay:
+          activeDaysCount > 0 ? Math.round(totalAttempted / activeDaysCount) : 0,
+        topTopics,
       };
     })
     .sort(

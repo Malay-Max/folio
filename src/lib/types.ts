@@ -177,6 +177,12 @@ export interface NoteShareRecord {
   createdAt: string;
 }
 
+export interface LeaderboardTopicStat {
+  label: string;
+  attempted: number;
+  accuracyPct: number;
+}
+
 export interface LeaderboardEntry {
   userId: string;
   name: string;
@@ -186,4 +192,10 @@ export interface LeaderboardEntry {
   sessionsCount: number;
   isCurrentUser: boolean;
   topStreakWeeks?: number;
+  bestScorePct?: number;
+  avgScorePct?: number;
+  activeDays?: boolean[];
+  activeDaysCount?: number;
+  avgQuestionsPerActiveDay?: number;
+  topTopics?: LeaderboardTopicStat[];
 }
