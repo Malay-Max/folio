@@ -12,10 +12,17 @@ import { SearchClient } from "@/components/SearchClient";
 
 export const dynamic = "force-dynamic";
 
-export default async function SearchPage() {
+export default async function SearchPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ q?: string }>;
+}) {
   await ensureBootstrapped();
   const user = await getCurrentUser();
   if (!user) redirect("/login");
+
+  const sp = await searchParams;
+  const initialQuery = (sp.q || "").trim();
 
   const ctx = toPrincipalContext(user);
   const repos = await getAuthorizedRepositoriesWithCounts(ctx);
@@ -25,7 +32,7 @@ export default async function SearchPage() {
       ? getAuthorizedTreeForRepo(activeRepo.id, ctx)
       : Promise.resolve({ tree: [], flatFiles: [], totalFiles: 0 }),
     getUserBookmarks(user.id, ctx),
-    searchAuthorizedNotes(ctx, "", undefined, 15),
+    searchAuthorizedNotes(ctx, initialQuery, undefined, initialQuery ? 50 : 15),
   ]);
 
   const totalAccessibleNotes = repos.reduce(
@@ -43,7 +50,7 @@ export default async function SearchPage() {
       totalAccessibleNotes={totalAccessibleNotes}
       mobileTitle="Search"
     >
-      <SearchClient initialResults={results} />
+      <SearchClient initialResults={results} initialQuery={initialQuery} />
     </WorkspaceShell>
   );
 }

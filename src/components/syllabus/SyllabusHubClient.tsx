@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ACTIVE_PRACTICE_STORAGE_KEY } from "@/components/practice/PracticeLaunchpad";
@@ -105,11 +105,19 @@ export function SyllabusHubClient({
 
   const activeTree = selectedSlug ? treeCache[selectedSlug] ?? null : null;
 
+  const prevInitialExamSlugRef = useRef<string | null | undefined>(initialExamSlug);
+
   const loadExamTree = useCallback(
     async (slug: string, focusUnitId?: string) => {
       if (!slug) return;
       setSelectedSlug(slug);
       setSelectedPaper("all");
+      if (typeof window !== "undefined") {
+        const nextUrl = `/syllabus?exam=${encodeURIComponent(slug)}`;
+        if (window.location.pathname + window.location.search !== nextUrl) {
+          window.history.replaceState(null, "", nextUrl);
+        }
+      }
 
       if (treeCache[slug]) {
         const units = treeCache[slug].units;
@@ -154,10 +162,14 @@ export function SyllabusHubClient({
   );
 
   useEffect(() => {
-    if (initialExamSlug && initialExamSlug !== selectedSlug) {
+    if (
+      initialExamSlug &&
+      initialExamSlug !== prevInitialExamSlugRef.current
+    ) {
+      prevInitialExamSlugRef.current = initialExamSlug;
       void loadExamTree(initialExamSlug);
     }
-  }, [initialExamSlug, selectedSlug, loadExamTree]);
+  }, [initialExamSlug, loadExamTree]);
 
   useEffect(() => {
     if (!highlightedUnitId) return;
@@ -669,10 +681,6 @@ export function SyllabusHubClient({
                                       <span className="font-ui-label-md text-sm font-semibold text-on-surface">
                                         {sub.title}
                                       </span>
-                                      <span className="px-1.5 py-0.5 rounded bg-surface-container text-on-surface-variant text-[10px] uppercase">
-                                        {ENTITY_TYPE_LABELS[sub.entity.entityType] ||
-                                          sub.entity.entityType}
-                                      </span>
                                     </div>
                                     {sub.notes && (
                                       <p className="text-xs text-on-surface-variant">
@@ -710,9 +718,13 @@ export function SyllabusHubClient({
                                   <div className="flex items-center gap-1.5 shrink-0">
                                     <Link
                                       href={`/search?q=${encodeURIComponent(sub.entity.name)}`}
-                                      className="px-2 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-[11px] font-medium transition-colors"
+                                      title={`Search all notes matching "${sub.entity.name}"`}
+                                      className="px-2 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-on-surface-variant hover:text-on-surface text-[11px] font-medium transition-colors inline-flex items-center gap-1"
                                     >
-                                      Notes
+                                      <span className="material-symbols-outlined text-[13px]">
+                                        arrow_outward
+                                      </span>
+                                      <span>Notes</span>
                                     </Link>
                                     {sub.questionCount > 0 && (
                                       <button
@@ -946,9 +958,13 @@ export function SyllabusHubClient({
                         <div className="flex items-center gap-1.5 shrink-0">
                           <Link
                             href={`/search?q=${encodeURIComponent(ent.name)}`}
-                            className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-[11px] font-medium text-on-surface-variant hover:text-on-surface"
+                            title={`Search all notes matching "${ent.name}"`}
+                            className="px-2.5 py-1 rounded-lg bg-surface-container hover:bg-surface-container-high text-[11px] font-medium text-on-surface-variant hover:text-on-surface inline-flex items-center gap-1"
                           >
-                            Notes
+                            <span className="material-symbols-outlined text-[13px]">
+                              arrow_outward
+                            </span>
+                            <span>Notes</span>
                           </Link>
                           {ent.questionCount > 0 && (
                             <button

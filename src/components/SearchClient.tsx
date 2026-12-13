@@ -22,10 +22,12 @@ export interface SearchHitItem {
 
 export function SearchClient({
   initialResults,
+  initialQuery = "",
 }: {
   initialResults: SearchHitItem[];
+  initialQuery?: string;
 }) {
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState(initialQuery);
   const [results, setResults] = useState<SearchHitItem[]>(initialResults);
   const [searching, setSearching] = useState(false);
   const [filter, setFilter] = useState<"all" | "equations" | "diagrams" | "code">(
@@ -33,8 +35,13 @@ export function SearchClient({
   );
 
   useEffect(() => {
+    setQuery(initialQuery);
+    setResults(initialResults);
+  }, [initialQuery, initialResults]);
+
+  useEffect(() => {
     const trimmed = query.trim();
-    if (!trimmed) {
+    if (trimmed === initialQuery.trim()) {
       setResults(initialResults);
       setSearching(false);
       return;
@@ -63,10 +70,9 @@ export function SearchClient({
       window.clearTimeout(timer);
       controller.abort();
     };
-  }, [initialResults, query]);
+  }, [initialQuery, initialResults, query]);
 
   const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
     return results.filter((item) => {
       if (filter === "equations" && item.equationCount === 0) return false;
       if (filter === "diagrams" && item.diagramCount === 0) return false;
@@ -77,12 +83,9 @@ export function SearchClient({
       ) {
         return false;
       }
-      if (!q) return true;
-      return `${item.title} ${item.path} ${item.snippet} ${item.tags.join(" ")}`
-        .toLowerCase()
-        .includes(q);
+      return true;
     });
-  }, [results, query, filter]);
+  }, [results, filter]);
 
   return (
     <div className="px-4 md:px-space-lg py-space-md md:py-space-lg flex justify-center">
@@ -112,7 +115,7 @@ export function SearchClient({
       <div className="flex flex-wrap items-center gap-space-xs">
         {(
           [
-            { id: "all", label: `All (${initialResults.length})` },
+            { id: "all", label: `All (${results.length})` },
             { id: "equations", label: "KaTeX Equations" },
             { id: "diagrams", label: "Mermaid Diagrams" },
             { id: "code", label: "Code Snippets" },
