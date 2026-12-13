@@ -1,36 +1,23 @@
 import { getDb, type DbClient } from "./index";
+import {
+  buildCanonicalTags,
+  extractYearFromText,
+  normalizeExamTag,
+  normalizePaper,
+  normalizeQuestionType,
+  normalizeSubject,
+  normalizeTopic,
+  slugifyTag,
+} from "./quiz-normalize";
 
-export function slugifyTag(input: string): string {
-  return input
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "")
-    .slice(0, 64);
-}
+export { slugifyTag, extractYearFromText };
 
 export function cleanUnitSubject(unitTitle: string): string {
-  return unitTitle
-    .replace(/^unit\s*\d+\s*[:.\-–—]?\s*/i, "")
-    .trim();
+  return normalizeSubject(unitTitle);
 }
 
 export function inferExamTag(examTitle: string, unitTitle?: string | null): string {
-  const combined = `${examTitle} ${unitTitle || ""}`.toLowerCase();
-  if (combined.includes("mppsc")) return "MPPSC";
-  if (combined.includes("upessc") || combined.includes("uphesc")) return "UPESSC";
-  if (combined.includes("wbpsc")) return "WBPSC";
-  if (combined.includes("rpsc")) return "RPSC";
-  if (combined.includes("ugc net") || combined.includes("nta net")) return "UGC NET";
-  if (combined.includes("upsc")) return "UPSC";
-  if (examTitle.toLowerCase().includes("pyq")) return "PYQ";
-  return examTitle.trim() || "General";
-}
-
-export function extractYearFromText(text: string): number | null {
-  const m = text.match(/\b(19\d{2}|20[0-3]\d)\b/);
-  return m ? Number(m[1]) : null;
+  return normalizeExamTag(examTitle, unitTitle);
 }
 
 /**
@@ -112,15 +99,13 @@ export async function backfillQuestionBankMetadata(
       const examTitle = r.exam_title || "";
       const unitTitle = r.unit_title || "";
       const topicTitle = r.topic_title || "";
-      const examTag = inferExamTag(examTitle, unitTitle);
-      const subject = cleanUnitSubject(unitTitle) || examTag;
-      const isPyq =
-        examTitle.toLowerCase().includes("pyq") ||
-        topicTitle.toLowerCase().includes("pyq") ||
-        /20\d{2}\s*-\s*session/i.test(topicTitle);
-      const questionType = isPyq ? "pyq" : "mcq";
+      const examTag = normalizeExamTag(examTitle, unitTitle);
+      const subject = normalizeSubject(unitTitle) || examTag;
+      const { topic: normTopic, extraTags } = normalizeTopic(topicTitle || subject);
+      const questionType = normalizeQuestionType(null, `${examTitle} ${topicTitle}`);
       const year = extractYearFromText(`${topicTitle} ${unitTitle} ${examTitle}`);
-      const source = `${examTag}${topicTitle ? ` — ${topicTitle}` : ""}`;
+      const paper = normalizePaper(r.unit_paper);
+      const source = `${examTag}${normTopic ? ` — ${normTopic}` : ""}`;
       const notePath =
         (r.topic_id ? topicToNotePath.get(r.topic_id) : undefined) ||
         (r.unit_id ? unitToNotePath.get(r.unit_id) : undefined) ||
@@ -143,9 +128,9 @@ export async function backfillQuestionBankMetadata(
          WHERE id = $10`,
         [
           subject,
-          topicTitle || subject,
+          normTopic,
           examTag,
-          r.unit_paper ?? null,
+          paper,
           questionType,
           source,
           year,
@@ -155,17 +140,15 @@ export async function backfillQuestionBankMetadata(
         ]
       );
 
-      const rawTags = [
+      const uniqueTags = buildCanonicalTags({
         examTag,
         subject,
-        topicTitle,
-        questionType === "pyq" ? "pyq" : null,
-        year ? String(year) : null,
-      ].filter((v): v is string => Boolean(v));
-
-      const uniqueTags = Array.from(
-        new Set(rawTags.map(slugifyTag).filter(Boolean))
-      );
+        topic: normTopic,
+        questionType,
+        year,
+        paper,
+        extraTags,
+      });
       for (const tag of uniqueTags) {
         await tx.run(
           `INSERT INTO quiz_question_tags (question_id, tag)

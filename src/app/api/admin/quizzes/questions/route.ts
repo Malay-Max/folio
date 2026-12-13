@@ -5,7 +5,16 @@ import { ensureBootstrapped } from "@/lib/db/seed";
 import { isAuthorizedQuizAdmin } from "@/lib/auth/api-token";
 import { addQuizQuestionsToTopic } from "@/lib/db/quiz-queries";
 import { getDb } from "@/lib/db";
-import { slugifyTag } from "@/lib/db/quiz-backfill";
+import {
+  buildCanonicalTags,
+  normalizeDifficulty,
+  normalizeExamTag,
+  normalizePaper,
+  normalizeQuestionType,
+  normalizeSubject,
+  normalizeTopic,
+  slugifyTag,
+} from "@/lib/db/quiz-normalize";
 
 const questionItemSchema = z.object({
   id: z.string().min(1).optional(),
@@ -96,6 +105,84 @@ export async function POST(req: NextRequest) {
         skipDuplicates: parsed.data.skipDuplicates,
         questions: parsed.data.questions,
       });
+
+      if (result.questionIds.length > 0) {
+        const db = getDb();
+        const metaRow = await db.get<{
+          topic_title: string | null;
+          unit_title: string | null;
+          unit_paper: string | null;
+          exam_title: string | null;
+        }>(
+          `SELECT t.title AS topic_title, u.title AS unit_title, u.paper AS unit_paper, e.title AS exam_title
+           FROM quiz_topics t
+           JOIN quiz_units u ON u.id = t.unit_id
+           JOIN quiz_exams e ON e.id = u.exam_id
+           WHERE t.id = $1 LIMIT 1`,
+          [parsed.data.subUnitId]
+        );
+        const rawExam = parsed.data.examTag ?? metaRow?.exam_title ?? null;
+        const examTag = normalizeExamTag(rawExam, metaRow?.unit_title);
+        const subject = normalizeSubject(
+          parsed.data.subject ?? metaRow?.unit_title ?? examTag
+        );
+        const { topic, extraTags } = normalizeTopic(
+          parsed.data.topic ?? metaRow?.topic_title ?? subject
+        );
+        const paper = normalizePaper(parsed.data.paper ?? metaRow?.unit_paper ?? null);
+        const questionType = normalizeQuestionType(
+          parsed.data.questionType,
+          `${metaRow?.exam_title || ""} ${metaRow?.topic_title || ""}`
+        );
+        const difficulty = normalizeDifficulty(parsed.data.difficulty);
+        const source = parsed.data.source ?? `${examTag} — ${topic}`;
+        const year = parsed.data.year ?? null;
+        const notePath = parsed.data.notePath ?? null;
+        const folderPath =
+          parsed.data.folderPath ??
+          (notePath && notePath.includes("/")
+            ? notePath.split("/").slice(0, -1).join("/")
+            : null);
+        const canonicalTags = buildCanonicalTags({
+          examTag,
+          subject,
+          topic,
+          questionType,
+          year,
+          paper,
+          extraTags: [...(parsed.data.tags ?? []), ...extraTags],
+        });
+
+        for (const qId of result.questionIds) {
+          await db.run(
+            `UPDATE quiz_questions
+             SET subject = $1, topic = $2, exam_tag = $3, paper = $4,
+                 question_type = $5, difficulty = $6, source = $7, year = $8,
+                 note_path = COALESCE(note_path, $9), folder_path = COALESCE(folder_path, $10)
+             WHERE id = $11`,
+            [
+              subject,
+              topic,
+              examTag,
+              paper,
+              questionType,
+              difficulty,
+              source,
+              year,
+              notePath,
+              folderPath,
+              qId,
+            ]
+          );
+          for (const tag of canonicalTags) {
+            await db.run(
+              `INSERT INTO quiz_question_tags (question_id, tag) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+              [qId, tag]
+            );
+          }
+        }
+      }
+
       return NextResponse.json(result);
     }
 
@@ -117,13 +204,19 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      const subject = q.subject ?? parsed.data.subject ?? null;
-      const topic = q.topic ?? parsed.data.topic ?? null;
-      const examTag = q.examTag ?? parsed.data.examTag ?? null;
-      const paper = q.paper ?? parsed.data.paper ?? null;
-      const questionType = q.questionType ?? parsed.data.questionType ?? "practice";
-      const difficulty = q.difficulty ?? parsed.data.difficulty ?? "medium";
-      const source = q.source ?? parsed.data.source ?? null;
+      const rawExamTag = q.examTag ?? parsed.data.examTag ?? null;
+      const rawSubject = q.subject ?? parsed.data.subject ?? null;
+      const rawTopic = q.topic ?? parsed.data.topic ?? null;
+      const examTag = normalizeExamTag(rawExamTag, q.source ?? parsed.data.source);
+      const subject = normalizeSubject(rawSubject || examTag);
+      const { topic, extraTags } = normalizeTopic(rawTopic || subject);
+      const paper = normalizePaper(q.paper ?? parsed.data.paper ?? null);
+      const questionType = normalizeQuestionType(
+        q.questionType ?? parsed.data.questionType ?? "mcq",
+        q.source ?? parsed.data.source
+      );
+      const difficulty = normalizeDifficulty(q.difficulty ?? parsed.data.difficulty);
+      const source = q.source ?? parsed.data.source ?? `${examTag} — ${topic}`;
       const year = q.year ?? parsed.data.year ?? null;
       const notePath = q.notePath ?? parsed.data.notePath ?? null;
       const folderPath =
@@ -170,16 +263,19 @@ export async function POST(req: NextRequest) {
         ]
       );
 
-      const rawTags = [
-        ...(parsed.data.tags ?? []),
-        ...(q.tags ?? []),
-        ...(topic ? [topic] : []),
-        ...(examTag ? [examTag] : []),
-        ...(subject ? [subject] : []),
-      ];
-      const uniqueTags = Array.from(
-        new Set(rawTags.map((t) => slugifyTag(t)).filter(Boolean))
-      );
+      const uniqueTags = buildCanonicalTags({
+        examTag,
+        subject,
+        topic,
+        questionType,
+        year,
+        paper,
+        extraTags: [
+          ...(parsed.data.tags ?? []),
+          ...(q.tags ?? []),
+          ...extraTags,
+        ],
+      });
 
       for (const tag of uniqueTags) {
         await db.query(

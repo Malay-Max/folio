@@ -264,6 +264,20 @@ server.tool(
   }
 );
 
+server.tool(
+  "normalize_questions",
+  "Idempotently normalize all existing MCQs in Folio's Universal Question Bank (subjects, topics, exam tags, papers, difficulties, question types, and tags).",
+  {},
+  async () => {
+    const result = await folioFetch("/api/admin/quizzes/normalize", {
+      method: "POST",
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);

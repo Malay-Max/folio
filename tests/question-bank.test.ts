@@ -5,6 +5,10 @@ process.env.SQLITE_DB_PATH = ":memory:";
 import { getDb } from "../src/lib/db";
 import { backfillQuestionBankMetadata } from "../src/lib/db/quiz-backfill";
 import {
+  ensurePyqNotesSeedLoaded,
+  normalizeQuestionBankMetadata,
+} from "../src/lib/db/quiz-normalize";
+import {
   getQuestionBankFacets,
   queryQuizQuestions,
 } from "../src/lib/db/quiz-query-engine";
@@ -199,5 +203,87 @@ describe("Universal Global Question Bank, Backfill & Cross-Query", () => {
     expect(facets.questionTypes.some((qt) => qt.value === "pyq" && qt.count >= 1)).toBe(
       true
     );
+  });
+
+  it("normalizes abbreviated authors, duplicate subjects, numbered topics, and case drift idempotently", async () => {
+    const db = getDb();
+    const now = new Date().toISOString();
+
+    await db.run(
+      `INSERT INTO quiz_questions (
+         id, topic_id, unit_id, stem, option_a, option_b, option_c, option_d,
+         correct_option_key, subject, topic, exam_tag, paper, question_type, difficulty, source, year, created_at
+       ) VALUES
+         ('norm-1', NULL, NULL, 'Norm Q1', 'A', 'B', 'C', 'D', 'A', 'Literary Theory and Literary Criticism', 'J. Dryden', 'UPESSC', 'Paper 2', 'MCQ', 'Medium', 'UPESSC', NULL, $1),
+         ('norm-2', NULL, NULL, 'Norm Q2', 'A', 'B', 'C', 'D', 'B', 'Geography & Reorganisation of Madhya Pradesh', '07 - Drainage System and Rivers of Madhya Pradesh', 'MPPSC', 'Paper 1 (MP GK)', 'mcq', 'medium', 'MPPSC', 2027, $1),
+         ('norm-3', NULL, NULL, 'Norm Q3', 'A', 'B', 'C', 'D', 'C', 'WBPSC Clerkship', '2023 - Session I', 'PYQ', NULL, 'mcq', 'medium', 'PYQ', NULL, $1),
+         ('norm-4', NULL, NULL, 'Norm Q4', 'A', 'B', 'C', 'D', 'D', 'British Poetry', 'S.T. Coleridge', 'UPESSC', 'Paper 2', 'mcq', 'medium', 'UPESSC', NULL, $1),
+         ('norm-5', NULL, NULL, 'Norm Q5', 'A', 'B', 'C', 'D', 'A', 'New Literatures in English', 'A.M. Klein (Canadian)', 'UPESSC', 'Paper 2', 'mcq', 'medium', 'UPESSC', NULL, $1)`,
+      [now]
+    );
+
+    const firstPass = await normalizeQuestionBankMetadata(db);
+    expect(firstPass.updatedQuestionsCount).toBeGreaterThanOrEqual(3);
+
+    const rows = await db.query<{
+      id: string;
+      subject: string;
+      topic: string;
+      exam_tag: string;
+      paper: string | null;
+      question_type: string;
+      difficulty: string;
+      year: number | null;
+    }>(
+      `SELECT id, subject, topic, exam_tag, paper, question_type, difficulty, year
+       FROM quiz_questions WHERE id IN ('norm-1', 'norm-2', 'norm-3', 'norm-4', 'norm-5') ORDER BY id`
+    );
+    const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+
+    expect(byId["norm-1"].subject).toBe("Literary Theory and Criticism");
+    expect(byId["norm-1"].topic).toBe("John Dryden");
+    expect(byId["norm-1"].question_type).toBe("mcq");
+    expect(byId["norm-1"].difficulty).toBe("medium");
+
+    expect(byId["norm-2"].subject).toBe("Madhya Pradesh Geography");
+    expect(byId["norm-2"].topic).toBe("Drainage System and Rivers of Madhya Pradesh");
+
+    expect(byId["norm-3"].topic).toBe("WBPSC Clerkship 2023");
+    expect(byId["norm-3"].exam_tag).toBe("WBPSC");
+    expect(byId["norm-3"].paper).toBe("Session I");
+    expect(byId["norm-3"].question_type).toBe("pyq");
+    expect(byId["norm-3"].year).toBe(2023);
+
+    expect(byId["norm-4"].topic).toBe("Samuel Taylor Coleridge");
+    expect(byId["norm-5"].topic).toBe("A.M. Klein");
+
+    // Second pass should be a no-op (idempotent)
+    const secondPass = await normalizeQuestionBankMetadata(db);
+    expect(secondPass.updatedQuestionsCount).toBe(0);
+    expect(secondPass.updatedTagsCount).toBe(0);
+  });
+
+  it("imports static PYQ seed idempotently and supports cross-exam topic queries", async () => {
+    const db = getDb();
+    const firstImport = await ensurePyqNotesSeedLoaded(db);
+    expect(firstImport.totalSeed).toBe(1650);
+    expect(firstImport.insertedCount).toBe(1650);
+
+    const secondImport = await ensurePyqNotesSeedLoaded(db);
+    expect(secondImport.insertedCount).toBe(0);
+
+    const benJonsonPyqs = await queryQuizQuestions(
+      "qb-user-1",
+      { topics: ["Ben Jonson"], questionTypes: ["pyq"] },
+      db
+    );
+    expect(benJonsonPyqs.totalAvailable).toBeGreaterThanOrEqual(30);
+
+    const rpscJonson = await queryQuizQuestions(
+      "qb-user-1",
+      { exams: ["RPSC"], topics: ["Ben Jonson"], questionTypes: ["pyq"] },
+      db
+    );
+    expect(rpscJonson.totalAvailable).toBeGreaterThanOrEqual(1);
   });
 });

@@ -7,6 +7,10 @@ import { hashPassword } from "@/lib/crypto";
 import { DEFAULT_IGNORE_GLOBS, syncRepository } from "@/lib/git/sync";
 import { ensureQuizSeedLoaded } from "./quiz-queries";
 import { backfillQuestionBankMetadata } from "./quiz-backfill";
+import {
+  ensurePyqNotesSeedLoaded,
+  ensureQuestionBankNormalized,
+} from "./quiz-normalize";
 import { DEFAULT_USER_PREFERENCES } from "@/lib/types";
 
 let bootstrapPromise: Promise<void> | null = null;
@@ -391,6 +395,8 @@ export async function ensureBootstrapped(): Promise<void> {
         }
       }
       await backfillQuestionBankMetadata();
+      await ensureQuestionBankNormalized();
+      await ensurePyqNotesSeedLoaded();
       return;
     }
 
@@ -604,6 +610,8 @@ export async function ensureBootstrapped(): Promise<void> {
       ]
     );
     await backfillQuestionBankMetadata();
+    await ensureQuestionBankNormalized();
+    await ensurePyqNotesSeedLoaded();
   })().catch((err) => {
     bootstrapPromise = null;
     throw err;

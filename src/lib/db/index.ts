@@ -84,6 +84,66 @@ class SqliteAdapter implements DbClient {
     addColumnIfMissing("quiz_questions", "year", "INTEGER");
     addColumnIfMissing("quiz_questions", "note_path", "TEXT");
     addColumnIfMissing("quiz_questions", "folder_path", "TEXT");
+
+    const qqCols = this.db.prepare("PRAGMA table_info(quiz_questions)").all() as Array<{
+      name: string;
+      notnull: number;
+    }>;
+    const needsNullableTopicOrUnit = qqCols.some(
+      (c) => (c.name === "topic_id" || c.name === "unit_id") && c.notnull === 1
+    );
+    if (needsNullableTopicOrUnit) {
+      this.db.exec("PRAGMA foreign_keys = OFF;");
+      this.db.exec("BEGIN IMMEDIATE;");
+      try {
+        this.db.exec(`
+          CREATE TABLE quiz_questions_migrated (
+            id TEXT PRIMARY KEY,
+            topic_id TEXT REFERENCES quiz_topics(id) ON DELETE CASCADE,
+            unit_id TEXT REFERENCES quiz_units(id) ON DELETE CASCADE,
+            stem TEXT NOT NULL,
+            option_a TEXT NOT NULL,
+            option_b TEXT NOT NULL,
+            option_c TEXT NOT NULL,
+            option_d TEXT NOT NULL,
+            correct_option_key TEXT NOT NULL,
+            explanation TEXT,
+            subject TEXT,
+            topic TEXT,
+            exam_tag TEXT,
+            paper TEXT,
+            question_type TEXT NOT NULL DEFAULT 'mcq',
+            difficulty TEXT NOT NULL DEFAULT 'medium',
+            source TEXT,
+            year INTEGER,
+            note_path TEXT,
+            folder_path TEXT,
+            created_at TEXT NOT NULL
+          );
+          INSERT INTO quiz_questions_migrated (
+            id, topic_id, unit_id, stem, option_a, option_b, option_c, option_d,
+            correct_option_key, explanation, subject, topic, exam_tag, paper,
+            question_type, difficulty, source, year, note_path, folder_path, created_at
+          )
+          SELECT
+            id, topic_id, unit_id, stem, option_a, option_b, option_c, option_d,
+            correct_option_key, explanation, subject, topic, exam_tag, paper,
+            question_type, difficulty, source, year, note_path, folder_path, created_at
+          FROM quiz_questions;
+          DROP TABLE quiz_questions;
+          ALTER TABLE quiz_questions_migrated RENAME TO quiz_questions;
+          CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic ON quiz_questions (topic_id);
+          CREATE INDEX IF NOT EXISTS idx_quiz_questions_unit ON quiz_questions (unit_id);
+        `);
+        this.db.exec("COMMIT;");
+      } catch (err) {
+        this.db.exec("ROLLBACK;");
+        throw err;
+      } finally {
+        this.db.exec("PRAGMA foreign_keys = ON;");
+      }
+    }
+
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_topic_text ON quiz_questions (topic);");
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_exam_tag ON quiz_questions (exam_tag);");
     this.db.exec("CREATE INDEX IF NOT EXISTS idx_quiz_questions_subject ON quiz_questions (subject);");
