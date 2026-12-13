@@ -165,10 +165,21 @@ server.tool(
 
 server.tool(
   "add_questions",
-  "Insert 1 to 200 MCQs into a Folio topic (subUnitId) with optional duplicate-stem skipping.",
+  "Insert 1 to 200 MCQs into Folio. Either provide a legacy subUnitId OR universal metadata (subject, topic, examTag, tags, notePath, etc.) to add directly to the global question bank.",
   {
-    subUnitId: z.string().min(1),
+    subUnitId: z.string().min(1).optional(),
     skipDuplicates: z.boolean().optional(),
+    subject: z.string().nullable().optional(),
+    topic: z.string().nullable().optional(),
+    examTag: z.string().nullable().optional(),
+    paper: z.string().nullable().optional(),
+    questionType: z.string().nullable().optional(),
+    difficulty: z.string().nullable().optional(),
+    source: z.string().nullable().optional(),
+    year: z.number().int().nullable().optional(),
+    notePath: z.string().nullable().optional(),
+    folderPath: z.string().nullable().optional(),
+    tags: z.array(z.string()).optional(),
     questions: z
       .array(
         z.object({
@@ -184,6 +195,17 @@ server.tool(
           ]),
           correctOptionKey: z.enum(["A", "B", "C", "D"]),
           explanation: z.string().nullable().optional(),
+          subject: z.string().nullable().optional(),
+          topic: z.string().nullable().optional(),
+          examTag: z.string().nullable().optional(),
+          paper: z.string().nullable().optional(),
+          questionType: z.string().nullable().optional(),
+          difficulty: z.string().nullable().optional(),
+          source: z.string().nullable().optional(),
+          year: z.number().int().nullable().optional(),
+          notePath: z.string().nullable().optional(),
+          folderPath: z.string().nullable().optional(),
+          tags: z.array(z.string()).optional(),
         })
       )
       .min(1)
@@ -191,6 +213,48 @@ server.tool(
   },
   async (args) => {
     const result = await folioFetch("/api/admin/quizzes/questions", {
+      method: "POST",
+      body: JSON.stringify(args),
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+server.tool(
+  "get_question_facets",
+  "List available exams, subjects, topics, tags, difficulties, and question types with counts from Folio's Universal Question Bank.",
+  {},
+  async () => {
+    const result = await folioFetch("/api/quizzes/query?facets=1");
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+server.tool(
+  "query_questions",
+  "Cross-query Folio's Universal Question Bank by exams, subjects, topics, tags, questionTypes, difficulties, years, notePaths, or search keyword.",
+  {
+    exams: z.array(z.string()).optional(),
+    subjects: z.array(z.string()).optional(),
+    topics: z.array(z.string()).optional(),
+    papers: z.array(z.string()).optional(),
+    tags: z.array(z.string()).optional(),
+    tagMatchMode: z.enum(["any", "all"]).optional(),
+    questionTypes: z.array(z.string()).optional(),
+    difficulties: z.array(z.string()).optional(),
+    years: z.array(z.number().int()).optional(),
+    notePaths: z.array(z.string()).optional(),
+    folderPaths: z.array(z.string()).optional(),
+    search: z.string().optional(),
+    limit: z.number().int().min(1).max(500).optional(),
+    shuffle: z.boolean().optional(),
+  },
+  async (args) => {
+    const result = await folioFetch("/api/quizzes/query", {
       method: "POST",
       body: JSON.stringify(args),
     });

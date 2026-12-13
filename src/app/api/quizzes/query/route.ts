@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { ensureBootstrapped } from "@/lib/db/seed";
 import { getCurrentUser } from "@/lib/auth/session";
+import { isValidAdminApiToken } from "@/lib/auth/api-token";
 import {
   getQuestionBankFacets,
   queryQuizQuestions,
@@ -34,9 +35,11 @@ const querySchema = z.object({
 export async function GET(req: NextRequest) {
   await ensureBootstrapped();
   const user = await getCurrentUser();
-  if (!user) {
+  const isTokenAuth = !user && isValidAdminApiToken(req.headers.get("authorization"));
+  if (!user && !isTokenAuth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const effectiveUserId = user?.id ?? "admin-api";
 
   if (req.nextUrl.searchParams.get("facets") === "1") {
     const facets = await getQuestionBankFacets();
@@ -50,7 +53,7 @@ export async function GET(req: NextRequest) {
       .map((s) => s.trim())
       .filter(Boolean);
 
-  const res = await queryQuizQuestions(user.id, {
+  const res = await queryQuizQuestions(effectiveUserId, {
     subjects: splitCsv("subjects"),
     topics: splitCsv("topics"),
     exams: splitCsv("exams"),
@@ -68,9 +71,11 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   await ensureBootstrapped();
   const user = await getCurrentUser();
-  if (!user) {
+  const isTokenAuth = !user && isValidAdminApiToken(req.headers.get("authorization"));
+  if (!user && !isTokenAuth) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+  const effectiveUserId = user?.id ?? "admin-api";
 
   const body = await req.json().catch(() => null);
   const parsed = querySchema.safeParse(body);
@@ -78,6 +83,6 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid query payload" }, { status: 400 });
   }
 
-  const res = await queryQuizQuestions(user.id, parsed.data);
+  const res = await queryQuizQuestions(effectiveUserId, parsed.data);
   return NextResponse.json({ ok: true, ...res });
 }
