@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { renderStudyMarkdown } from "@/lib/markdown/render";
+import {
+  extractFrontmatterQuizBlocks,
+  parseQuizBlockConfig,
+} from "@/lib/quiz/note-quiz-config";
 import { buildNoteUrl } from "@/lib/note-url";
 import {
   decryptSecret,
@@ -64,6 +68,73 @@ See [Vector Spaces](./01-vector-spaces.md) and ![Diagram](../assets/fig.svg).
     // Strict XSS stripping
     expect(res.html).not.toContain("<script>");
     expect(res.html).not.toContain("onerror");
+  });
+
+  it("renders inline folio-quiz placeholders and parses full filter fields", async () => {
+    const md = `# Ben Jonson
+
+## Section Quiz
+\`\`\`folio-quiz
+title: "Cross-Exam PYQs — Ben Jonson"
+exams: [UGC-NET, RPSC]
+paper: Paper 2
+tags: [ben-jonson, pyq]
+years: [2014, 2022]
+question_type: pyq
+search: Volpone
+limit: 15
+\`\`\`
+
+\`\`\`folio-quiz
+title: "Invalid Empty Block"
+\`\`\`
+`;
+    const res = await renderStudyMarkdown(md, {
+      repoSlug: "lifeos",
+      filePath: "UPESSC/Ben Jonson.md",
+    });
+
+    expect(res.html).toContain("gf-quiz-placeholder");
+    expect(res.html).toContain("data-quiz-b64=");
+    expect(res.html).toContain("Invalid folio-quiz block");
+
+    const match = res.html.match(/data-quiz-b64="([^"]+)"/);
+    expect(match).toBeTruthy();
+    const decoded = JSON.parse(
+      Buffer.from(match![1], "base64").toString("utf8")
+    );
+    expect(decoded.title).toBe("Cross-Exam PYQs — Ben Jonson");
+    expect(decoded.filterSpec.exams).toEqual(["UGC-NET", "RPSC"]);
+    expect(decoded.filterSpec.papers).toEqual(["Paper 2"]);
+    expect(decoded.filterSpec.tags).toEqual(["ben-jonson", "pyq"]);
+    expect(decoded.filterSpec.tagMatchMode).toBe("all");
+    expect(decoded.filterSpec.years).toEqual([2014, 2022]);
+    expect(decoded.filterSpec.questionTypes).toEqual(["pyq"]);
+    expect(decoded.filterSpec.search).toBe("Volpone");
+    expect(decoded.limit).toBe(15);
+  });
+
+  it("extracts frontmatter quizzes with tag_match_mode override and legacy fields", () => {
+    const blocks = extractFrontmatterQuizBlocks({
+      quizzes: [
+        {
+          title: "Block 1",
+          tags: ["mppsc", "spenser"],
+          tag_match_mode: "any",
+          paper: "Paper 2",
+          year: 2024,
+          search: "Faerie",
+        },
+      ],
+    });
+    expect(blocks).toHaveLength(1);
+    expect(blocks[0].filterSpec?.tagMatchMode).toBe("any");
+    expect(blocks[0].filterSpec?.papers).toEqual(["Paper 2"]);
+    expect(blocks[0].filterSpec?.years).toEqual([2024]);
+    expect(blocks[0].filterSpec?.search).toBe("Faerie");
+
+    const single = parseQuizBlockConfig({ tags: ["only-one-tag"] });
+    expect(single?.filterSpec?.tagMatchMode).toBeUndefined();
   });
 });
 

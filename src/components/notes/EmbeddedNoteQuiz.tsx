@@ -7,6 +7,12 @@ import {
   getOfflineQuestions,
   type OfflineQuizQuestion,
 } from "@/lib/offline/offline-store";
+import {
+  hasActiveFilterSpec,
+  type EmbeddedQuizFilterSpec,
+} from "@/lib/quiz/note-quiz-config";
+
+export type { EmbeddedQuizFilterSpec };
 
 interface RawOption {
   key?: string;
@@ -31,6 +37,17 @@ interface RawQuestion {
   explanation?: string | null;
   sub_unit_name?: string;
   unit_name?: string;
+  subUnitTitle?: string;
+  unitTitle?: string;
+  topic?: string | null;
+  subject?: string | null;
+  examTag?: string | null;
+  exam_tag?: string | null;
+  paper?: string | null;
+  questionType?: string | null;
+  question_type?: string | null;
+  year?: number | null;
+  source?: string | null;
 }
 
 interface NormalizedOption {
@@ -45,6 +62,11 @@ interface NormalizedQuestion {
   correctKey: string;
   explanation: string | null;
   topicLabel: string | null;
+  examTag: string | null;
+  paper: string | null;
+  questionType: string | null;
+  year: number | null;
+  source: string | null;
 }
 
 interface SubmitResult {
@@ -57,19 +79,6 @@ interface SubmitResult {
   percentage?: number;
 }
 
-export interface EmbeddedQuizFilterSpec {
-  topics?: string[];
-  exams?: string[];
-  subjects?: string[];
-  tags?: string[];
-  difficulties?: string[];
-  questionTypes?: string[];
-  notePaths?: string[];
-  folderPaths?: string[];
-  subUnitIds?: string[];
-  unitIds?: string[];
-}
-
 export interface EmbeddedNoteQuizProps {
   title?: string;
   subUnitIds: string[];
@@ -78,6 +87,7 @@ export interface EmbeddedNoteQuizProps {
   limit?: number;
   repoSlug?: string;
   notePath?: string;
+  compactMargin?: boolean;
 }
 
 type QuizViewMode = "collapsed" | "quiz" | "browse" | "summary" | "review";
@@ -124,7 +134,19 @@ function normalizeQuestion(raw: RawQuestion): NormalizedQuestion {
     raw.correct_option_key ?? raw.correct_answer ?? ""
   ).toUpperCase();
 
-  const topicLabel = raw.sub_unit_name ?? raw.unit_name ?? null;
+  const topicLabel =
+    raw.topic ??
+    raw.sub_unit_name ??
+    raw.subUnitTitle ??
+    raw.subject ??
+    raw.unit_name ??
+    raw.unitTitle ??
+    null;
+
+  const examTag = raw.examTag ?? raw.exam_tag ?? null;
+  const questionType = raw.questionType ?? raw.question_type ?? null;
+  const parsedYear =
+    typeof raw.year === "number" && Number.isFinite(raw.year) ? raw.year : null;
 
   return {
     id: String(raw.id),
@@ -133,7 +155,66 @@ function normalizeQuestion(raw: RawQuestion): NormalizedQuestion {
     correctKey,
     explanation: raw.explanation ?? null,
     topicLabel,
+    examTag,
+    paper: raw.paper ?? null,
+    questionType,
+    year: parsedYear,
+    source: raw.source ?? null,
   };
+}
+
+function summarizeFilterSpec(spec?: EmbeddedQuizFilterSpec): string {
+  if (!spec) return "Filtered question bank quiz";
+  const parts: string[] = [];
+  if (spec.exams?.length) parts.push(spec.exams.join(", "));
+  if (spec.papers?.length) parts.push(spec.papers.join(", "));
+  if (spec.topics?.length) parts.push(spec.topics.join(", "));
+  else if (spec.subjects?.length) parts.push(spec.subjects.join(", "));
+  if (spec.tags?.length) {
+    const mode = spec.tagMatchMode === "all" && spec.tags.length > 1 ? " & " : ", ";
+    parts.push(`#${spec.tags.join(mode)}`);
+  }
+  if (spec.questionTypes?.length) {
+    parts.push(spec.questionTypes.map((t) => t.toUpperCase()).join("/"));
+  }
+  if (spec.years?.length) parts.push(spec.years.join(", "));
+  if (spec.search?.trim()) parts.push(`"${spec.search.trim()}"`);
+  return parts.length > 0 ? parts.join(" • ") : "Filtered question bank quiz";
+}
+
+function QuestionProvenancePills({ q }: { q: NormalizedQuestion }) {
+  const isPyq = q.questionType?.toLowerCase() === "pyq";
+  if (!q.examTag && !q.year && !isPyq && !q.topicLabel) return null;
+
+  return (
+    <div className="flex flex-wrap items-center gap-1.5">
+      {q.examTag && (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-primary-fixed text-on-primary-fixed text-[11px] font-semibold">
+          {q.examTag}
+        </span>
+      )}
+      {q.year && (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-tertiary-fixed text-on-tertiary-fixed text-[11px] font-semibold tabular-nums">
+          {q.year}
+        </span>
+      )}
+      {isPyq && (
+        <span className="inline-flex items-center px-1.5 py-0.5 rounded-md bg-amber-500/15 text-amber-800 dark:text-amber-300 border border-amber-500/30 text-[10px] font-bold uppercase tracking-wide">
+          PYQ
+        </span>
+      )}
+      {q.paper && (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-surface-container text-on-surface-variant text-[11px]">
+          {q.paper}
+        </span>
+      )}
+      {q.topicLabel && (
+        <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-surface-container-lowest text-on-surface-variant text-[11px] border border-outline-variant/30">
+          {q.topicLabel}
+        </span>
+      )}
+    </div>
+  );
 }
 
 function formatScore(value: number): string {
@@ -148,6 +229,7 @@ export function EmbeddedNoteQuiz({
   limit,
   repoSlug,
   notePath,
+  compactMargin = false,
 }: EmbeddedNoteQuizProps) {
   const [mode, setMode] = useState<QuizViewMode>("collapsed");
   const [questions, setQuestions] = useState<NormalizedQuestion[]>([]);
@@ -164,18 +246,7 @@ export function EmbeddedNoteQuiz({
   const [submitError, setSubmitError] = useState<string | null>(null);
   const quizStartRef = useRef<number>(Date.now());
 
-  const hasFilterSpec = Boolean(
-    filterSpec &&
-      ((filterSpec.topics?.length ?? 0) > 0 ||
-        (filterSpec.exams?.length ?? 0) > 0 ||
-        (filterSpec.subjects?.length ?? 0) > 0 ||
-        (filterSpec.tags?.length ?? 0) > 0 ||
-        (filterSpec.questionTypes?.length ?? 0) > 0 ||
-        (filterSpec.notePaths?.length ?? 0) > 0 ||
-        (filterSpec.folderPaths?.length ?? 0) > 0 ||
-        (filterSpec.subUnitIds?.length ?? 0) > 0 ||
-        (filterSpec.unitIds?.length ?? 0) > 0)
-  );
+  const hasFilterSpec = hasActiveFilterSpec(filterSpec);
   const hasTargets = subUnitIds.length > 0 || unitIds.length > 0 || hasFilterSpec;
 
   const fetchQuestions = useCallback(
@@ -521,8 +592,8 @@ export function EmbeddedNoteQuiz({
 
   return (
     <section
-      aria-label="Linked Practice Quiz"
-      className="mt-space-lg rounded-2xl border border-outline-variant/40 bg-surface-container-low/60 p-space-md sm:p-space-lg shadow-sm"
+      aria-label={title || "Linked Practice Quiz"}
+      className={`gf-quiz-embed ${compactMargin ? "my-5" : "mt-space-lg"} rounded-2xl border border-outline-variant/40 bg-surface-container-low/60 p-space-md sm:p-space-lg shadow-sm`}
     >
       {/* Collapsed Header Bar */}
       {mode === "collapsed" && (
@@ -537,7 +608,7 @@ export function EmbeddedNoteQuiz({
               </h2>
               <p className="text-xs text-on-surface-variant font-ui-label-sm">
                 {hasFilterSpec
-                  ? "Filtered question bank quiz"
+                  ? summarizeFilterSpec(filterSpec)
                   : `${topicCount} linked quiz ${topicCount === 1 ? "topic" : "topics"}`}{" "}
                 •{" "}
                 {limit !== undefined
@@ -620,11 +691,7 @@ export function EmbeddedNoteQuiz({
                   {streak} streak
                 </span>
               )}
-              {currentQuestion.topicLabel && (
-                <span className="hidden sm:inline-flex px-2 py-0.5 rounded-md bg-surface-container-lowest text-on-surface-variant text-[11px] border border-outline-variant/30">
-                  {currentQuestion.topicLabel}
-                </span>
-              )}
+              <QuestionProvenancePills q={currentQuestion} />
             </div>
 
             <div className="flex items-center gap-2">
@@ -918,13 +985,19 @@ export function EmbeddedNoteQuiz({
                   key={q.id}
                   className="p-space-md rounded-xl bg-surface-container-lowest border border-outline-variant/40 space-y-2.5"
                 >
-                  <div className="flex items-start justify-between gap-2">
+                  <div className="flex flex-col gap-1.5">
+                    <QuestionProvenancePills q={q} />
                     <p className="text-sm font-medium text-on-surface whitespace-pre-wrap">
                       <span className="text-primary font-semibold mr-1.5">
                         {idx + 1}.
                       </span>
                       {q.text}
                     </p>
+                    {q.source && (
+                      <div className="text-[11px] text-on-surface-variant">
+                        Source: {q.source}
+                      </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5">

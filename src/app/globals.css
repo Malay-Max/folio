@@ -210,6 +210,21 @@
   margin-bottom: 0.9rem;
 }
 
+.gf-prose .gf-quiz-embed h2,
+.gf-prose .gf-quiz-embed h3 {
+  font-family: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  letter-spacing: normal;
+}
+
+.gf-prose .gf-quiz-embed p {
+  margin: 0;
+}
+
 .gf-prose a {
   color: rgb(var(--gf-primary));
   text-decoration: underline;

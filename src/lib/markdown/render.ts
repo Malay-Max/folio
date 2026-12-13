@@ -16,6 +16,7 @@ import { visit } from "unist-util-visit";
 import { createHighlighter, type Highlighter } from "shiki";
 import "katex/contrib/mhchem";
 import type { HeadingItem } from "@/lib/types";
+import { parseQuizBlockConfig } from "@/lib/quiz/note-quiz-config";
 
 let highlighterPromise: Promise<Highlighter> | null = null;
 
@@ -572,6 +573,68 @@ export async function renderStudyMarkdown(
                 children: [{ type: "text", value: codeText }],
               },
             ];
+            return;
+          }
+
+          if (lang === "folio-quiz" || lang === "quiz") {
+            let parsedConfig = null;
+            try {
+              const yamlParsed = matter(`---\n${codeText}\n---`);
+              parsedConfig = parseQuizBlockConfig(yamlParsed.data);
+            } catch {
+              parsedConfig = null;
+            }
+
+            if (parsedConfig) {
+              const encoded = Buffer.from(
+                JSON.stringify(parsedConfig),
+                "utf8"
+              ).toString("base64");
+              node.tagName = "div";
+              node.properties = {
+                className: ["gf-quiz-placeholder"],
+                "data-quiz-b64": encoded,
+              };
+              node.children = [
+                {
+                  type: "element",
+                  tagName: "div",
+                  properties: { className: ["text-xs", "opacity-60"] },
+                  children: [
+                    {
+                      type: "text",
+                      value: parsedConfig.title || "Embedded Practice Quiz",
+                    },
+                  ],
+                },
+              ];
+            } else {
+              node.tagName = "div";
+              node.properties = {
+                className: ["gf-callout"],
+                "data-callout": "warning",
+              };
+              node.children = [
+                {
+                  type: "element",
+                  tagName: "div",
+                  properties: { className: ["gf-callout-header"] },
+                  children: [{ type: "text", value: "Invalid folio-quiz block" }],
+                },
+                {
+                  type: "element",
+                  tagName: "div",
+                  properties: { className: ["gf-callout-body"] },
+                  children: [
+                    {
+                      type: "text",
+                      value:
+                        "Specify at least one filter (exam, topic, subject, tags, sub_unit_ids, etc.).",
+                    },
+                  ],
+                },
+              ];
+            }
             return;
           }
 

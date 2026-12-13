@@ -1,8 +1,17 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useReaderPrefs } from "./ThemeProvider";
 import { MermaidZoomModal } from "./MermaidZoomModal";
+import { EmbeddedNoteQuiz } from "./notes/EmbeddedNoteQuiz";
+import type { NoteQuizBlockConfig } from "@/lib/quiz/note-quiz-config";
+
+interface InlineQuizPortal {
+  key: string;
+  el: HTMLElement;
+  config: NoteQuizBlockConfig;
+}
 
 const StaticHtmlBody = React.memo(
   React.forwardRef<HTMLDivElement, { html: string; className: string }>(
@@ -21,14 +30,21 @@ const StaticHtmlBody = React.memo(
 export function MarkdownRenderer({
   html,
   calloutToggleSignal = 0,
+  repoSlug,
+  notePath,
+  enableInlineQuizzes = false,
 }: {
   html: string;
   calloutToggleSignal?: number;
+  repoSlug?: string;
+  notePath?: string;
+  enableInlineQuizzes?: boolean;
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const { prefs } = useReaderPrefs();
   const [zoomSvg, setZoomSvg] = useState<string | null>(null);
   const [zoomImgSrc, setZoomImgSrc] = useState<string | null>(null);
+  const [inlineQuizPortals, setInlineQuizPortals] = useState<InlineQuizPortal[]>([]);
 
   // Toggle all collapsible callouts when requested from toolbar
   useEffect(() => {
@@ -251,6 +267,39 @@ export function MarkdownRenderer({
     };
   }, [html, prefs.theme]);
 
+  // Hydrate inline ```folio-quiz placeholders via React portals
+  useEffect(() => {
+    const root = containerRef.current;
+    if (!root || !enableInlineQuizzes) {
+      setInlineQuizPortals([]);
+      return;
+    }
+
+    const placeholders = Array.from(
+      root.querySelectorAll<HTMLElement>(".gf-quiz-placeholder[data-quiz-b64]")
+    );
+    const portals: InlineQuizPortal[] = [];
+    placeholders.forEach((el, idx) => {
+      const b64 = el.getAttribute("data-quiz-b64");
+      if (!b64) return;
+      try {
+        const jsonStr = new TextDecoder().decode(
+          Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))
+        );
+        const config = JSON.parse(jsonStr) as NoteQuizBlockConfig;
+        el.innerHTML = "";
+        portals.push({
+          key: `inline-quiz-${idx}-${config.title || "block"}`,
+          el,
+          config,
+        });
+      } catch {
+        // leave fallback text if malformed
+      }
+    });
+    setInlineQuizPortals(portals);
+  }, [html, enableInlineQuizzes]);
+
   const fontClass =
     prefs.fontFamily === "newsreader"
       ? "font-body-md"
@@ -272,6 +321,23 @@ export function MarkdownRenderer({
         html={html}
         className={`gf-prose min-w-0 max-w-full ${fontClass} ${sizeClass}`}
       />
+      {inlineQuizPortals.map((p) =>
+        createPortal(
+          <EmbeddedNoteQuiz
+            key={p.key}
+            title={p.config.title}
+            subUnitIds={p.config.subUnitIds}
+            unitIds={p.config.unitIds}
+            filterSpec={p.config.filterSpec}
+            limit={p.config.limit}
+            repoSlug={repoSlug}
+            notePath={notePath}
+            compactMargin
+          />,
+          p.el,
+          p.key
+        )
+      )}
       {zoomSvg && (
         <MermaidZoomModal svgMarkup={zoomSvg} onClose={() => setZoomSvg(null)} />
       )}
