@@ -10,6 +10,7 @@ export function MobileBottomNav() {
   const isOnline = useOnlineStatus();
   const items = [
     { href: "/", label: "Home", icon: "home", onlineOnly: false, match: (p: string) => p === "/" },
+    { href: "/syllabus", label: "Syllabi", icon: "school", onlineOnly: true, match: (p: string) => p.startsWith("/syllabus") },
     { href: "/bookmarks", label: "Bookmarks", icon: "bookmark", onlineOnly: true, match: (p: string) => p.startsWith("/bookmarks") },
     { href: "/search", label: "Search", icon: "search", onlineOnly: true, match: (p: string) => p.startsWith("/search") },
     { href: "/settings", label: "Settings", icon: "settings", onlineOnly: false, match: (p: string) => p.startsWith("/settings") },

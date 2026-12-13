@@ -168,6 +168,13 @@ export default async function HomePage() {
           <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Study Leaderboard</span>
         </a>
+        <Link
+          href="/syllabus"
+          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        >
+          <span className="material-symbols-outlined text-[16px] text-primary">school</span>
+          <span className="truncate">Exam Syllabus Hub</span>
+        </Link>
         {user.studySyncEnabled && (
           <a
             href="#sec-study"
@@ -319,6 +326,30 @@ export default async function HomePage() {
 
           {/* Mock Tests, Quizzes & Error Notebook Section */}
           <PracticeLaunchpad errorSummary={errorSummary} />
+
+          {/* Exam Syllabus Hub Entry Card */}
+          <section className="bg-surface-container-low/50 rounded-xl p-space-md border border-outline-variant/40 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="space-y-0.5 min-w-0">
+              <div className="flex items-center gap-2">
+                <span className="material-symbols-outlined text-[18px] text-primary">
+                  school
+                </span>
+                <h2 className="font-headline-sm text-base font-semibold text-on-surface">
+                  Exam Syllabus Hub
+                </h2>
+              </div>
+              <p className="text-xs text-on-surface-variant">
+                Explore official exam syllabi and shared authors, texts, and concepts across exams.
+              </p>
+            </div>
+            <Link
+              href="/syllabus"
+              className="px-3.5 py-2 rounded-xl bg-primary-fixed hover:bg-primary hover:text-on-primary text-on-primary-fixed text-xs font-semibold transition-colors flex items-center gap-1.5 shrink-0 self-start sm:self-center"
+            >
+              <span>Open Syllabus Hub</span>
+              <span className="material-symbols-outlined text-[16px]">arrow_forward</span>
+            </Link>
+          </section>
 
           {/* Review Due Queue */}
           <section className="flex flex-col gap-space-sm" id="sec-review">

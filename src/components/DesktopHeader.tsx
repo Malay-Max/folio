@@ -118,8 +118,19 @@ export function DesktopHeader({
             </button>
           </div>
 
-          {/* Right: Profile Dropdown */}
-          <div className="flex items-center gap-1 md:gap-space-md shrink-0 relative">
+          {/* Right: Syllabus Hub Link + Profile Dropdown */}
+          <div className="flex items-center gap-1 md:gap-space-sm shrink-0 relative">
+            <Link
+              href="/syllabus"
+              className={`hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl font-ui-label-md text-xs font-semibold transition-colors ${
+                pathname.startsWith("/syllabus")
+                  ? "bg-primary text-on-primary shadow-sm"
+                  : "bg-surface-container-low hover:bg-surface-container text-on-surface border border-outline-variant/40"
+              }`}
+            >
+              <span className="material-symbols-outlined text-[16px]">school</span>
+              <span>Syllabi</span>
+            </Link>
             <div className="h-5 w-px bg-surface-container-highest hidden sm:block" />
 
             <button

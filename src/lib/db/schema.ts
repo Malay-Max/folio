@@ -343,4 +343,65 @@ export const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_study_sync_backups_user_device ON study_sync_backups (user_id, device_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS syllabus_exams (
+    id TEXT PRIMARY KEY,
+    slug TEXT UNIQUE NOT NULL,
+    title TEXT NOT NULL,
+    short_name TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT 'General',
+    description TEXT NOT NULL DEFAULT '',
+    is_published INTEGER NOT NULL DEFAULT 1,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS syllabus_entities (
+    id TEXT PRIMARY KEY,
+    slug TEXT UNIQUE NOT NULL,
+    name TEXT NOT NULL,
+    entity_type TEXT NOT NULL DEFAULT 'concept',
+    parent_entity_id TEXT REFERENCES syllabus_entities(id) ON DELETE SET NULL,
+    aliases_json TEXT NOT NULL DEFAULT '[]',
+    query_filter_json TEXT,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_entities_type ON syllabus_entities (entity_type)`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_entities_parent ON syllabus_entities (parent_entity_id)`,
+  `CREATE TABLE IF NOT EXISTS syllabus_units (
+    id TEXT PRIMARY KEY,
+    exam_id TEXT NOT NULL REFERENCES syllabus_exams(id) ON DELETE CASCADE,
+    paper TEXT,
+    unit_number INTEGER NOT NULL DEFAULT 1,
+    title TEXT NOT NULL,
+    entity_id TEXT REFERENCES syllabus_entities(id) ON DELETE SET NULL,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    description TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_units_exam ON syllabus_units (exam_id, order_index)`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_units_entity ON syllabus_units (entity_id)`,
+  `CREATE TABLE IF NOT EXISTS syllabus_subunits (
+    id TEXT PRIMARY KEY,
+    unit_id TEXT NOT NULL REFERENCES syllabus_units(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    entity_id TEXT NOT NULL REFERENCES syllabus_entities(id) ON DELETE RESTRICT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    notes TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_subunits_unit ON syllabus_subunits (unit_id, order_index)`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_subunits_entity ON syllabus_subunits (entity_id)`,
+  `CREATE TABLE IF NOT EXISTS syllabus_subunit_items (
+    id TEXT PRIMARY KEY,
+    subunit_id TEXT NOT NULL REFERENCES syllabus_subunits(id) ON DELETE CASCADE,
+    entity_id TEXT NOT NULL REFERENCES syllabus_entities(id) ON DELETE CASCADE,
+    item_role TEXT NOT NULL DEFAULT 'prescribed_text',
+    display_label TEXT,
+    order_index INTEGER NOT NULL DEFAULT 0,
+    UNIQUE (subunit_id, entity_id, item_role)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_items_subunit ON syllabus_subunit_items (subunit_id, order_index)`,
+  `CREATE INDEX IF NOT EXISTS idx_syllabus_items_entity ON syllabus_subunit_items (entity_id)`,
 ];

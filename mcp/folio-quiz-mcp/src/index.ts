@@ -278,6 +278,183 @@ server.tool(
   }
 );
 
+server.tool(
+  "list_syllabus_exams",
+  "List all exam syllabi in Folio's Relational Syllabus Hub (unscoped across all users), including unit, topic, entity, and cross-exam shared counts.",
+  {
+    includeUnpublished: z.boolean().optional(),
+  },
+  async ({ includeUnpublished }) => {
+    const qs = includeUnpublished ? "?includeUnpublished=1" : "";
+    const result = await folioFetch(`/api/syllabus${qs}`);
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+server.tool(
+  "get_syllabus_exam",
+  "Fetch the complete relational syllabus tree (Papers -> Units -> Subunits -> Prescribed Texts/Concepts) for an exam by slug or ID, including cross-exam alsoIn overlaps and live MCQ counts.",
+  {
+    examSlugOrId: z.string().min(1),
+    includeUnpublished: z.boolean().optional(),
+  },
+  async ({ examSlugOrId, includeUnpublished }) => {
+    const qs = includeUnpublished ? "?includeUnpublished=1" : "";
+    const result = await folioFetch(
+      `/api/syllabus/${encodeURIComponent(examSlugOrId)}${qs}`
+    );
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+server.tool(
+  "query_syllabus",
+  "Query Folio's Relational Syllabus Hub across all exams by keyword, examSlugs, entityTypes (author, text, concept, unit_theme, topic), minExamCount (e.g. 2 for shared items), or paper.",
+  {
+    q: z.string().optional(),
+    examSlugs: z.array(z.string()).optional(),
+    entityTypes: z
+      .array(z.enum(["author", "text", "concept", "unit_theme", "topic"]))
+      .optional(),
+    minExamCount: z.number().int().min(1).max(50).optional(),
+    paper: z.string().optional(),
+    limit: z.number().int().min(1).max(300).optional(),
+    includeUnpublished: z.boolean().optional(),
+  },
+  async (args) => {
+    const result = await folioFetch("/api/syllabus/query", {
+      method: "POST",
+      body: JSON.stringify(args),
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+const syllabusEntityTypeSchema = z.enum([
+  "author",
+  "text",
+  "concept",
+  "unit_theme",
+  "topic",
+]);
+
+const syllabusItemSchema = z.object({
+  name: z.string().min(1),
+  entitySlug: z.string().optional(),
+  entityType: syllabusEntityTypeSchema.optional(),
+  role: z.enum(["prescribed_text", "concept", "author", "subtopic"]).optional(),
+  displayLabel: z.string().optional(),
+  aliases: z.array(z.string()).optional(),
+  queryFilter: z.record(z.unknown()).nullable().optional(),
+});
+
+const syllabusSubunitSchema = z.object({
+  id: z.string().optional(),
+  title: z.string().min(1),
+  notes: z.string().optional(),
+  orderIndex: z.number().int().optional(),
+  entityName: z.string().optional(),
+  entitySlug: z.string().optional(),
+  entityType: syllabusEntityTypeSchema.optional(),
+  aliases: z.array(z.string()).optional(),
+  queryFilter: z.record(z.unknown()).nullable().optional(),
+  items: z.array(z.union([z.string().min(1), syllabusItemSchema])).optional(),
+});
+
+const syllabusUnitSchema = z.object({
+  id: z.string().optional(),
+  paper: z.string().nullable().optional(),
+  unitNumber: z.number().int().optional(),
+  title: z.string().min(1),
+  description: z.string().optional(),
+  orderIndex: z.number().int().optional(),
+  entityName: z.string().optional(),
+  entitySlug: z.string().optional(),
+  entityType: syllabusEntityTypeSchema.optional(),
+  subunits: z.array(syllabusSubunitSchema).optional(),
+});
+
+server.tool(
+  "upsert_syllabus_exam",
+  "Create or update an official Exam Syllabus (Units -> Subunits -> Prescribed Texts/Concepts) in Folio's Relational Syllabus Hub. Shared canonical entities automatically link across exams.",
+  {
+    id: z.string().optional(),
+    slug: z.string().optional(),
+    title: z.string().min(1),
+    shortName: z.string().optional(),
+    category: z.string().optional(),
+    description: z.string().optional(),
+    isPublished: z.boolean().optional(),
+    sortOrder: z.number().int().optional(),
+    replaceUnits: z.boolean().optional(),
+    units: z.array(syllabusUnitSchema),
+  },
+  async (args) => {
+    const result = await folioFetch("/api/admin/syllabus", {
+      method: "POST",
+      body: JSON.stringify(args),
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
+server.tool(
+  "update_syllabus",
+  "Granularly update Folio's Relational Syllabus Hub: update/delete exam, upsert/delete unit or subunit, attach/remove item, update canonical entity aliases/parent/queryFilter, or merge duplicate entities across exams.",
+  {
+    action: z.enum([
+      "update_exam",
+      "delete_exam",
+      "upsert_unit",
+      "delete_unit",
+      "upsert_subunit",
+      "delete_subunit",
+      "attach_item",
+      "remove_item",
+      "update_entity",
+      "merge_entities",
+    ]),
+    examIdOrSlug: z.string().optional(),
+    title: z.string().optional(),
+    shortName: z.string().optional(),
+    category: z.string().optional(),
+    description: z.string().optional(),
+    isPublished: z.boolean().optional(),
+    sortOrder: z.number().int().optional(),
+    unitId: z.string().optional(),
+    unit: syllabusUnitSchema.optional(),
+    subunitId: z.string().optional(),
+    subunit: syllabusSubunitSchema.optional(),
+    itemId: z.string().optional(),
+    item: syllabusItemSchema.optional(),
+    entityIdOrSlug: z.string().optional(),
+    name: z.string().optional(),
+    entityType: syllabusEntityTypeSchema.optional(),
+    parentEntitySlug: z.string().nullable().optional(),
+    aliases: z.array(z.string()).optional(),
+    queryFilter: z.record(z.unknown()).nullable().optional(),
+    sourceEntity: z.string().optional(),
+    targetEntity: z.string().optional(),
+  },
+  async (args) => {
+    const result = await folioFetch("/api/admin/syllabus", {
+      method: "PATCH",
+      body: JSON.stringify(args),
+    });
+    return {
+      content: [{ type: "text", text: JSON.stringify(result, null, 2) }],
+    };
+  }
+);
+
 async function main() {
   const transport = new StdioServerTransport();
   await server.connect(transport);
