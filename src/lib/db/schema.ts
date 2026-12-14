@@ -404,4 +404,28 @@ export const SCHEMA_STATEMENTS = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_syllabus_items_subunit ON syllabus_subunit_items (subunit_id, order_index)`,
   `CREATE INDEX IF NOT EXISTS idx_syllabus_items_entity ON syllabus_subunit_items (entity_id)`,
+  `CREATE TABLE IF NOT EXISTS study_goal_folder_mappings (
+    id TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    goal_id TEXT NOT NULL,
+    repository_id TEXT NOT NULL REFERENCES repositories(id) ON DELETE CASCADE,
+    folder_path TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (user_id, goal_id, repository_id, folder_path)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_goal_folder_map_user ON study_goal_folder_mappings (user_id, goal_id)`,
+  `CREATE TABLE IF NOT EXISTS study_flashcard_reviews (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    card_id TEXT NOT NULL,
+    device_id TEXT NOT NULL DEFAULT 'kindle',
+    rating TEXT NOT NULL DEFAULT 'good',
+    repetitions INTEGER NOT NULL DEFAULT 0,
+    interval_days INTEGER NOT NULL DEFAULT 1,
+    ease_factor REAL NOT NULL DEFAULT 2.5,
+    last_reviewed_at TEXT,
+    next_review_at TEXT,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, card_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_study_flashcard_reviews_user ON study_flashcard_reviews (user_id, updated_at)`,
 ];

@@ -4,6 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import type { StudyDashboardData } from "@/lib/study/study-queries";
 import { StudyBanner } from "./StudyBanner";
+import { GoalFlashcardsMappingCard } from "./GoalFlashcardsMappingCard";
 
 type Timeframe = "day" | "week" | "month" | "all";
 
@@ -784,10 +785,11 @@ export function StudyTrackerDashboard({
             <div className="font-mono text-[11px] text-on-surface-variant break-all bg-surface-container-lowest px-2.5 py-1.5 rounded-lg">
               {syncToken || "Ask your Super Admin to generate a Kindle Sync token in Settings."}
             </div>
-            <div className="text-[11px] font-mono text-on-surface-variant grid grid-cols-1 sm:grid-cols-3 gap-1 pt-1">
+            <div className="text-[11px] font-mono text-on-surface-variant grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-1 pt-1">
               <div>GET /api/health</div>
               <div>POST /api/sync/timer</div>
               <div>POST /api/sync/snapshot</div>
+              <div>GET/POST /api/sync/flashcards</div>
             </div>
           </div>
         )}
@@ -1218,6 +1220,12 @@ export function StudyTrackerDashboard({
                 })}
               </div>
             </section>
+
+            {/* Goal-Scoped Flashcards Folder Mapping */}
+            <GoalFlashcardsMappingCard
+              goalId={selectedGoal.id}
+              goalName={selectedGoal.name}
+            />
 
             {/* Goal & Timeframe-Scoped Session History */}
             <section id="sec-sessions" className="space-y-3">

@@ -62,10 +62,17 @@ export default async function StudyTrackerPage() {
           <span className="truncate">Goals &amp; Units</span>
         </a>
         <a
-          href="#sec-sessions"
+          href="#sec-flashcards"
           className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
         >
           <span className="font-code-block text-code-block">3.</span>
+          <span className="truncate">Kindle Flashcards</span>
+        </a>
+        <a
+          href="#sec-sessions"
+          className="flex items-center gap-2 px-2 py-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors"
+        >
+          <span className="font-code-block text-code-block">4.</span>
           <span className="truncate">Session History</span>
         </a>
       </nav>
