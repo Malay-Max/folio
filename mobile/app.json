@@ -1,0 +1,48 @@
+{
+  "expo": {
+    "name": "Folio",
+    "slug": "folio",
+    "owner": "malaylayek",
+    "scheme": "folio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#FDF8F2",
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.folio.study"
+    },
+    "android": {
+      "package": "com.folio.study",
+      "adaptiveIcon": {
+        "backgroundColor": "#FDF8F2",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png",
+      "bundler": "metro"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-font",
+      "expo-sqlite",
+      "expo-secure-store",
+      "expo-asset"
+    ],
+    "extra": {
+      "router": {
+        "asyncRoutes": {
+          "web": true
+        }
+      },
+      "eas": {
+        "projectId": "f9f18cb6-2b96-48a5-be00-d80c922adc3c"
+      }
+    }
+  }
+}

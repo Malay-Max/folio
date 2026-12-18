@@ -30,6 +30,7 @@ backups/
 npm-debug.log*
 coverage/
 .vitest/
+.expo/
 .DS_Store
 Thumbs.db
 

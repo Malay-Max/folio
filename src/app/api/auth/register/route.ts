@@ -90,7 +90,16 @@ export async function POST(req: NextRequest) {
   });
 
   const sessionToken = await createSessionForUser(userId);
-  const res = NextResponse.json({ ok: true });
+  const res = NextResponse.json({
+    ok: true,
+    token: sessionToken,
+    user: {
+      id: userId,
+      email: invite.email.toLowerCase(),
+      name: parsed.data.name.trim(),
+      systemRole: invite.system_role,
+    },
+  });
   res.cookies.set(SESSION_COOKIE_NAME, sessionToken, {
     httpOnly: true,
     sameSite: "lax",

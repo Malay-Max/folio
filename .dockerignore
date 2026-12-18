@@ -14,6 +14,7 @@ data
 tests
 vitest.config.ts
 mcp
+mobile
 scripts
 gitfolio_*
 PRD.md

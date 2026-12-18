@@ -1,4 +1,4 @@
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { getDb } from "@/lib/db";
 import { hashToken, randomToken } from "@/lib/crypto";
 import {
@@ -81,9 +81,32 @@ export async function createSessionForUser(userId: string): Promise<string> {
   return rawToken;
 }
 
-export async function getCurrentUser(): Promise<UserRecord | null> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+async function resolveSessionToken(): Promise<string | null> {
+  try {
+    const cookieStore = await cookies();
+    const cookieToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+    if (cookieToken) return cookieToken;
+  } catch {
+    // Ignore outside Next.js cookie context
+  }
+
+  try {
+    const hdrs = await headers();
+    const authHeader = hdrs.get("authorization") || "";
+    const match = authHeader.match(/^Bearer\s+(.+)$/i);
+    if (match && match[1]?.trim()) {
+      return match[1].trim();
+    }
+  } catch {
+    // Ignore outside Next.js header context
+  }
+
+  return null;
+}
+
+export async function getUserBySessionToken(
+  token: string
+): Promise<UserRecord | null> {
   if (!token) return null;
 
   const db = getDb();
@@ -102,9 +125,14 @@ export async function getCurrentUser(): Promise<UserRecord | null> {
   return getUserById(session.user_id);
 }
 
+export async function getCurrentUser(): Promise<UserRecord | null> {
+  const token = await resolveSessionToken();
+  if (!token) return null;
+  return getUserBySessionToken(token);
+}
+
 export async function destroyCurrentSession(): Promise<void> {
-  const cookieStore = await cookies();
-  const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const token = await resolveSessionToken();
   if (!token) return;
   const db = getDb();
   await db.run(`DELETE FROM sessions WHERE id = $1`, [hashToken(token)]);
