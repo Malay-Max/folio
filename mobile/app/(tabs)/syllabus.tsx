@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   ScrollView,
@@ -28,6 +28,7 @@ export default function SyllabusTabScreen() {
   const [exams, setExams] = useState<SyllabusExamSummary[]>([]);
   const [selectedSlug, setSelectedSlug] = useState("");
   const [treeCache, setTreeCache] = useState<Record<string, SyllabusExamTree>>({});
+  const treeCacheRef = useRef<Record<string, SyllabusExamTree>>({});
   const [tabMode, setTabMode] = useState<"exam" | "overlap">("exam");
   const [selectedPaper, setSelectedPaper] = useState("all");
   const [onlyShared, setOnlyShared] = useState(false);
@@ -60,16 +61,18 @@ export default function SyllabusTabScreen() {
     async (slug: string, focusUnitId?: string) => {
       setSelectedSlug(slug);
       setSelectedPaper("all");
-      if (treeCache[slug]) {
+      const cached = treeCacheRef.current[slug];
+      if (cached) {
         if (focusUnitId) {
           setExpandedUnits((prev) => new Set([...prev, focusUnitId]));
-        } else if (treeCache[slug].units[0]) {
-          setExpandedUnits(new Set([treeCache[slug].units[0].id]));
+        } else if (cached.units[0]) {
+          setExpandedUnits(new Set([cached.units[0].id]));
         }
         return;
       }
       try {
         const res = await fetchSyllabusTreeApi(slug);
+        treeCacheRef.current[slug] = res;
         setTreeCache((prev) => ({ ...prev, [slug]: res }));
         if (focusUnitId) {
           setExpandedUnits((prev) => new Set([...prev, focusUnitId]));
@@ -80,7 +83,7 @@ export default function SyllabusTabScreen() {
         // ignore
       }
     },
-    [treeCache]
+    []
   );
 
   useEffect(() => {
@@ -96,7 +99,8 @@ export default function SyllabusTabScreen() {
         setLoading(false);
       }
     })();
-  }, [loadExamTree]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => {
     if (tabMode !== "overlap") return;

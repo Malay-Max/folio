@@ -22,6 +22,8 @@ import { MaterialCommunityIcons } from "@expo/vector-icons";
 import {
   createShareLinkApi,
   fetchRenderedNote,
+  getStoredServerUrl,
+  getStoredToken,
   queryQuizQuestionsApi,
   saveNoteProgress,
   startPracticeSessionApi,
@@ -83,6 +85,8 @@ function cleanHtmlFragment(s: string): string {
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
     .replace(/&#39;/gi, "'")
+    .replace(/&#x([0-9a-f]+);/gi, (_m, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_m, dec) => String.fromCodePoint(parseInt(dec, 10)))
     .replace(/\b(expand_more|psychology|info|lightbulb|warning|help|quiz)\b/g, "")
     .replace(/^\s*(Flashcard|Question|FAQ)\s*:\s*/i, "")
     .replace(/[ \t]+\n/g, "\n")
@@ -123,6 +127,46 @@ function extractFlashcardsFromHtml(html: string) {
     if (front && back) cards.push({ front, back, type });
   }
   return cards;
+}
+
+async function inlineAuthenticatedImages(
+  html: string,
+  baseUrl: string,
+  token: string | null
+): Promise<string> {
+  if (!token || !html.includes("/api/repos/")) return html;
+  const imgSrcMatches = Array.from(
+    html.matchAll(/<img[^>]+src="(\/api\/repos\/[^"]+)"/gi)
+  );
+  if (imgSrcMatches.length === 0) return html;
+
+  const uniquePaths = Array.from(new Set(imgSrcMatches.map((m) => m[1])));
+  let out = html;
+
+  await Promise.all(
+    uniquePaths.map(async (relSrc) => {
+      try {
+        const res = await fetch(`${baseUrl}${relSrc}`, {
+          headers: { Authorization: `Bearer ${token}` },
+        });
+        if (!res.ok) return;
+        const blob = await res.blob();
+        const dataUri = await new Promise<string | null>((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () =>
+            resolve(typeof reader.result === "string" ? reader.result : null);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+        if (dataUri) {
+          out = out.split(`src="${relSrc}"`).join(`src="${dataUri}"`);
+        }
+      } catch {
+        // leave original src as fallback
+      }
+    })
+  );
+  return out;
 }
 
 function buildQuizConfigs(frontmatter: Record<string, unknown>): NoteQuizConfig[] {
@@ -246,10 +290,20 @@ export default function NoteReaderScreen() {
       setLoading(true);
       try {
         if (isOnline) {
-          const res = await fetchRenderedNote(repoSlug, notePath);
+          const [res, token, base] = await Promise.all([
+            fetchRenderedNote(repoSlug, notePath),
+            getStoredToken(),
+            getStoredServerUrl(),
+          ]);
           const payload = res.note ?? res;
+          const rawHtml = payload.html || "";
+          const hydratedHtml = await inlineAuthenticatedImages(
+            rawHtml,
+            serverUrl || base,
+            token
+          );
           setTitle(payload.title || notePath.split("/").pop() || "Note");
-          setHtmlBody(payload.html || "");
+          setHtmlBody(hydratedHtml);
           setHeadings(payload.headings || []);
           setFrontmatter(payload.frontmatter || {});
           setBookmarked(Boolean(res.isBookmarked));
@@ -539,7 +593,11 @@ export default function NoteReaderScreen() {
         expiresHours: shareExpiryHours,
         password: sharePassword.trim() || undefined,
       });
-      setShareResultUrl(res.share.shareUrl);
+      const base = serverUrl || (await getStoredServerUrl());
+      const pathPart = res.share.sharePath.startsWith("/")
+        ? res.share.sharePath
+        : `/${res.share.sharePath}`;
+      setShareResultUrl(`${base}${pathPart}`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Share failed");
     }
@@ -751,16 +809,16 @@ export default function NoteReaderScreen() {
               params: { repoSlug, path: prevNote.path },
             })
           }
-          style={styles.dockBtn}
+          style={[styles.dockBtn, { flex: 0.78 }]}
         >
-          <MaterialCommunityIcons name="chevron-left" size={18} color={paper.text} />
+          <MaterialCommunityIcons name="chevron-left" size={16} color={paper.text} />
           <Text style={[styles.dockBtnTxt, { color: paper.text }]} numberOfLines={1}>
             Prev
           </Text>
         </SpringPressable>
 
-        <SpringPressable onPress={() => setTocOpen(true)} style={styles.dockBtn}>
-          <MaterialCommunityIcons name="format-list-bulleted" size={16} color={paper.accent} />
+        <SpringPressable onPress={() => setTocOpen(true)} style={[styles.dockBtn, { flex: 1.35 }]}>
+          <MaterialCommunityIcons name="format-list-bulleted" size={15} color={paper.accent} />
           <Text style={[styles.dockBtnTxt, { color: paper.text }]} numberOfLines={1}>
             Contents ({headings.length})
           </Text>
@@ -770,6 +828,7 @@ export default function NoteReaderScreen() {
           onPress={() => void handleToggleComplete()}
           style={[
             styles.dockBtn,
+            { flex: 1.15 },
             completed && { backgroundColor: COLORS.secondarySoft, borderColor: COLORS.secondary },
           ]}
         >
@@ -798,12 +857,12 @@ export default function NoteReaderScreen() {
               params: { repoSlug, path: nextNote.path },
             })
           }
-          style={styles.dockBtn}
+          style={[styles.dockBtn, { flex: 0.78 }]}
         >
           <Text style={[styles.dockBtnTxt, { color: paper.text }]} numberOfLines={1}>
             Next
           </Text>
-          <MaterialCommunityIcons name="chevron-right" size={18} color={paper.text} />
+          <MaterialCommunityIcons name="chevron-right" size={16} color={paper.text} />
         </SpringPressable>
       </View>
 
@@ -998,9 +1057,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: 6,
-    paddingHorizontal: 10,
-    paddingTop: 8,
+    gap: 8,
+    paddingHorizontal: 12,
+    paddingTop: 10,
     borderTopWidth: 1,
   },
   dockBtn: {
@@ -1008,9 +1067,9 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
-    paddingVertical: 9,
-    paddingHorizontal: 6,
+    gap: 5,
+    paddingVertical: 10,
+    paddingHorizontal: 8,
     borderRadius: RADII.md,
     borderWidth: 1,
     borderColor: COLORS.borderHairline,

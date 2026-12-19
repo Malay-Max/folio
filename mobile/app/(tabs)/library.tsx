@@ -7,7 +7,7 @@ import {
   TextInput,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useApp } from "@/context/AppContext";
 import {
@@ -217,6 +217,14 @@ export default function LibraryScreen() {
       }
     })();
   }, [loadRepo]);
+
+  useFocusEffect(
+    useCallback(() => {
+      void fetchHome()
+        .then((home) => setBookmarks(home.bookmarks || []))
+        .catch(() => {});
+    }, [])
+  );
 
   const handleDownloadFolder = async (folderPath: string) => {
     if (!activeRepoSlug || !isOnline) return;

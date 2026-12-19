@@ -329,7 +329,6 @@ const styles = StyleSheet.create({
     padding: 16,
     minHeight: 132,
     justifyContent: "space-between",
-    ...SHADOWS.subtle,
   },
   flashcardFront: {
     backgroundColor: COLORS.surfaceCard,

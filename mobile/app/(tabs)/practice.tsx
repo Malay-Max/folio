@@ -581,63 +581,110 @@ export default function PracticeHubScreen() {
           )}
 
           {/* Question Count & Mock Settings */}
-          <View style={{ gap: 8, paddingTop: 10, borderTopWidth: 1, borderTopColor: COLORS.borderHairline }}>
-            <Text style={styles.chipHeading}>
-              Questions ({activePool} available)
-            </Text>
-            <View style={styles.chipWrap}>
-              {[10, 25, 50, 100].map((n) => {
-                const active = questionCount === n;
-                return (
-                  <SpringPressable
-                    key={n}
-                    onPress={() => setQuestionCount(n)}
-                    style={[styles.chip, active && styles.chipActive]}
-                  >
-                    <Text style={[styles.chipText, active && styles.chipTextActive]}>
-                      {n} Qs
-                    </Text>
-                  </SpringPressable>
-                );
-              })}
+          <View style={{ gap: 12, paddingTop: 12, borderTopWidth: 1, borderTopColor: COLORS.borderHairline }}>
+            <View style={{ gap: 6 }}>
+              <Text style={styles.chipHeading}>
+                Number of Questions ({activePool} available)
+              </Text>
+              <View style={styles.chipWrap}>
+                {[10, 25, 50, 100].map((n) => {
+                  const active = questionCount === n;
+                  return (
+                    <SpringPressable
+                      key={n}
+                      onPress={() => setQuestionCount(n)}
+                      style={[styles.chip, active && styles.chipActive]}
+                    >
+                      <Text style={[styles.chipText, active && styles.chipTextActive]}>
+                        {n} Qs
+                      </Text>
+                    </SpringPressable>
+                  );
+                })}
+                <TextInput
+                  value={String(questionCount)}
+                  onChangeText={(t) => {
+                    const num = parseInt(t.replace(/[^0-9]/g, ""), 10);
+                    setQuestionCount(Number.isFinite(num) && num > 0 ? num : 1);
+                  }}
+                  keyboardType="number-pad"
+                  placeholder="Custom"
+                  placeholderTextColor={COLORS.textMuted}
+                  style={[styles.input, { width: 80, paddingVertical: 6, textAlign: "center" }]}
+                />
+              </View>
             </View>
 
             {mode === "timed_exam" && (
               <>
-                <Text style={styles.chipHeading}>Duration &amp; Negative Marking</Text>
-                <View style={styles.chipWrap}>
-                  {[15, 30, 60, 90].map((m) => (
-                    <SpringPressable
-                      key={m}
-                      onPress={() => setDurationMins(m)}
-                      style={[styles.chip, durationMins === m && styles.chipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          durationMins === m && styles.chipTextActive,
-                        ]}
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.chipHeading}>Duration (Minutes)</Text>
+                  <View style={styles.chipWrap}>
+                    {[15, 30, 60, 90].map((m) => (
+                      <SpringPressable
+                        key={m}
+                        onPress={() => setDurationMins(m)}
+                        style={[styles.chip, durationMins === m && styles.chipActive]}
                       >
-                        {m}m
-                      </Text>
-                    </SpringPressable>
-                  ))}
-                  {[0, -0.25, -0.33].map((neg) => (
-                    <SpringPressable
-                      key={neg}
-                      onPress={() => setNegMarking(neg)}
-                      style={[styles.chip, negMarking === neg && styles.chipActive]}
-                    >
-                      <Text
-                        style={[
-                          styles.chipText,
-                          negMarking === neg && styles.chipTextActive,
-                        ]}
+                        <Text
+                          style={[
+                            styles.chipText,
+                            durationMins === m && styles.chipTextActive,
+                          ]}
+                        >
+                          {m}m
+                        </Text>
+                      </SpringPressable>
+                    ))}
+                    <TextInput
+                      value={String(durationMins)}
+                      onChangeText={(t) => {
+                        const num = parseInt(t.replace(/[^0-9]/g, ""), 10);
+                        setDurationMins(Number.isFinite(num) && num > 0 ? num : 1);
+                      }}
+                      keyboardType="number-pad"
+                      placeholder="Mins"
+                      placeholderTextColor={COLORS.textMuted}
+                      style={[styles.input, { width: 80, paddingVertical: 6, textAlign: "center" }]}
+                    />
+                  </View>
+                </View>
+
+                <View style={{ gap: 6 }}>
+                  <Text style={styles.chipHeading}>Negative Marking (Per Wrong Answer)</Text>
+                  <View style={styles.chipWrap}>
+                    {[0, -0.25, -0.33, -0.5].map((neg) => (
+                      <SpringPressable
+                        key={neg}
+                        onPress={() => setNegMarking(neg)}
+                        style={[styles.chip, negMarking === neg && styles.chipActive]}
                       >
-                        {neg === 0 ? "No Neg" : String(neg)}
-                      </Text>
-                    </SpringPressable>
-                  ))}
+                        <Text
+                          style={[
+                            styles.chipText,
+                            negMarking === neg && styles.chipTextActive,
+                          ]}
+                        >
+                          {neg === 0 ? "None (0)" : String(neg)}
+                        </Text>
+                      </SpringPressable>
+                    ))}
+                    <TextInput
+                      value={String(negMarking)}
+                      onChangeText={(t) => {
+                        const cleaned = t.replace(/[^0-9.-]/g, "");
+                        if (cleaned === "" || cleaned === "-") return;
+                        const num = parseFloat(cleaned);
+                        if (Number.isFinite(num)) {
+                          setNegMarking(num > 0 ? -num : num);
+                        }
+                      }}
+                      keyboardType="numbers-and-punctuation"
+                      placeholder="-0.25"
+                      placeholderTextColor={COLORS.textMuted}
+                      style={[styles.input, { width: 80, paddingVertical: 6, textAlign: "center" }]}
+                    />
+                  </View>
                 </View>
               </>
             )}

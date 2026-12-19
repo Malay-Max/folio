@@ -51,6 +51,7 @@ export default function KindleStudioScreen() {
 
   const [selectedGoalId, setSelectedGoalId] = useState<string | null>(null);
   const [range, setRange] = useState<TimeRange>("week");
+  const [periodOffset, setPeriodOffset] = useState(0);
   const [expandedSubjects, setExpandedSubjects] = useState<Record<string, boolean>>({});
   const [folderPickerVisible, setFolderPickerVisible] = useState(false);
   const [busyAction, setBusyAction] = useState(false);
@@ -87,21 +88,51 @@ export default function KindleStudioScreen() {
     [dashboard, selectedGoalId]
   );
 
+  const periodWindow = useMemo(() => {
+    const now = new Date();
+    const toIso = (d: Date) => d.toISOString().slice(0, 10);
+    if (range === "day") {
+      const target = new Date(now.getTime() + periodOffset * 86400 * 1000);
+      const iso = toIso(target);
+      return {
+        startDate: iso,
+        endDate: iso,
+        label:
+          periodOffset === 0
+            ? "Today"
+            : periodOffset === -1
+              ? "Yesterday"
+              : target.toLocaleDateString(undefined, { month: "short", day: "numeric" }),
+      };
+    }
+    if (range === "week") {
+      const end = new Date(now.getTime() + periodOffset * 7 * 86400 * 1000);
+      const start = new Date(end.getTime() - 6 * 86400 * 1000);
+      return {
+        startDate: toIso(start),
+        endDate: toIso(end),
+        label: `${start.toLocaleDateString(undefined, { month: "short", day: "numeric" })} – ${end.toLocaleDateString(undefined, { month: "short", day: "numeric" })}`,
+      };
+    }
+    if (range === "month") {
+      const targetMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + periodOffset, 1));
+      const nextMonth = new Date(Date.UTC(targetMonth.getUTCFullYear(), targetMonth.getUTCMonth() + 1, 0));
+      return {
+        startDate: toIso(targetMonth),
+        endDate: toIso(nextMonth),
+        label: targetMonth.toLocaleDateString(undefined, { month: "long", year: "numeric", timeZone: "UTC" }),
+      };
+    }
+    return { startDate: "1970-01-01", endDate: toIso(now), label: "All Time" };
+  }, [periodOffset, range]);
+
   const goalSessions = useMemo(() => {
     if (!dashboard || !selectedGoal) return [];
-    const now = new Date();
-    const todayStr = now.toISOString().slice(0, 10);
-    const cutoffDays = range === "day" ? 0 : range === "week" ? 7 : range === "month" ? 30 : 36500;
-    const cutoffDate = new Date(now.getTime() - cutoffDays * 86400 * 1000)
-      .toISOString()
-      .slice(0, 10);
-
     return dashboard.recentSessions.filter((s) => {
       if (s.goalId !== selectedGoal.id) return false;
-      if (range === "day") return s.date === todayStr;
-      return s.date >= cutoffDate;
+      return s.date >= periodWindow.startDate && s.date <= periodWindow.endDate;
     });
-  }, [dashboard, range, selectedGoal]);
+  }, [dashboard, periodWindow, selectedGoal]);
 
   const rangeTotalSeconds = useMemo(
     () => goalSessions.reduce((acc, s) => acc + s.durationSeconds, 0),
@@ -120,25 +151,41 @@ export default function KindleStudioScreen() {
       }
       return blocks;
     }
-    const dayCount = range === "week" ? 7 : range === "month" ? 14 : 10;
     const byDate = new Map<string, number>();
     for (const s of goalSessions) {
       byDate.set(s.date, (byDate.get(s.date) || 0) + s.durationSeconds);
     }
     if (range === "all") {
       const entries = Array.from(byDate.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-      return entries.slice(-dayCount).map(([d, sec]) => ({
+      return entries.slice(-10).map(([d, sec]) => ({
         label: d.slice(5),
         seconds: sec,
       }));
     }
+    if (range === "week") {
+      const pts: Array<{ label: string; seconds: number }> = [];
+      const startMs = new Date(`${periodWindow.startDate}T00:00:00Z`).getTime();
+      for (let i = 0; i < 7; i++) {
+        const dt = new Date(startMs + i * 86400 * 1000).toISOString().slice(0, 10);
+        pts.push({ label: String(parseInt(dt.slice(8), 10)), seconds: byDate.get(dt) || 0 });
+      }
+      return pts;
+    }
+    // Month: show clean day numbers with sparse ticks (every 5th day) so labels never truncate
+    const startMs = new Date(`${periodWindow.startDate}T00:00:00Z`).getTime();
+    const endMs = new Date(`${periodWindow.endDate}T00:00:00Z`).getTime();
+    const totalDays = Math.round((endMs - startMs) / 86400000) + 1;
     const pts: Array<{ label: string; seconds: number }> = [];
-    for (let i = dayCount - 1; i >= 0; i--) {
-      const dt = new Date(Date.now() - i * 86400 * 1000).toISOString().slice(0, 10);
-      pts.push({ label: dt.slice(5), seconds: byDate.get(dt) || 0 });
+    for (let i = 0; i < totalDays; i++) {
+      const dt = new Date(startMs + i * 86400 * 1000).toISOString().slice(0, 10);
+      const dayNum = i + 1;
+      pts.push({
+        label: dayNum === 1 || dayNum % 5 === 0 || dayNum === totalDays ? String(dayNum) : "",
+        seconds: byDate.get(dt) || 0,
+      });
     }
     return pts;
-  }, [goalSessions, range]);
+  }, [goalSessions, periodWindow, range]);
 
   const maxBucket = useMemo(
     () => Math.max(60, ...chartBuckets.map((b) => b.seconds)),
@@ -344,7 +391,10 @@ export default function KindleStudioScreen() {
                   {(["day", "week", "month", "all"] as const).map((r) => (
                     <Pressable
                       key={r}
-                      onPress={() => setRange(r)}
+                      onPress={() => {
+                        setRange(r);
+                        setPeriodOffset(0);
+                      }}
                       style={[styles.rangeBtn, range === r && styles.rangeBtnActive]}
                     >
                       <Text style={[styles.rangeText, range === r && styles.rangeTextActive]}>
@@ -353,6 +403,25 @@ export default function KindleStudioScreen() {
                     </Pressable>
                   ))}
                 </View>
+
+                {range !== "all" && (
+                  <View style={styles.periodNavRow}>
+                    <Pressable
+                      onPress={() => setPeriodOffset((p) => p - 1)}
+                      style={styles.periodNavBtn}
+                    >
+                      <Feather name="chevron-left" size={16} color={COLORS.textPrimary} />
+                    </Pressable>
+                    <Text style={styles.periodNavLabel}>{periodWindow.label}</Text>
+                    <Pressable
+                      onPress={() => setPeriodOffset((p) => Math.min(0, p + 1))}
+                      disabled={periodOffset >= 0}
+                      style={[styles.periodNavBtn, periodOffset >= 0 && { opacity: 0.35 }]}
+                    >
+                      <Feather name="chevron-right" size={16} color={COLORS.textPrimary} />
+                    </Pressable>
+                  </View>
+                )}
 
                 <View style={styles.barChartRow}>
                   {chartBuckets.map((b, idx) => {
@@ -654,7 +723,24 @@ const styles = StyleSheet.create({
   sectionTitle: { fontFamily: FONTS.serifBold, fontSize: 16, color: COLORS.textPrimary },
   sectionSub: { fontFamily: FONTS.sansRegular, fontSize: 11, color: COLORS.textMuted, marginTop: 2 },
   rangeTotalText: { fontFamily: FONTS.sansBold, fontSize: 14, color: COLORS.primary },
-  rangeTabs: { flexDirection: "row", gap: 6, marginTop: 10, marginBottom: 12 },
+  rangeTabs: { flexDirection: "row", gap: 6, marginTop: 10, marginBottom: 10 },
+  periodNavRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 12,
+    paddingHorizontal: 4,
+  },
+  periodNavBtn: {
+    padding: 6,
+    borderRadius: RADII.sm,
+    backgroundColor: COLORS.surfaceLow,
+  },
+  periodNavLabel: {
+    fontFamily: FONTS.sansSemiBold,
+    fontSize: 12,
+    color: COLORS.textPrimary,
+  },
   rangeBtn: {
     flex: 1,
     paddingVertical: 6,

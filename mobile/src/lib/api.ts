@@ -502,13 +502,18 @@ export function createShareLinkApi(payload: {
     share: {
       id: string;
       token: string;
-      shareUrl: string;
+      sharePath: string;
       expiresAt: string;
       hasPassword: boolean;
     };
   }>("/api/shares", {
     method: "POST",
-    body: JSON.stringify(payload),
+    body: JSON.stringify({
+      repoSlug: payload.repoSlug,
+      path: payload.path,
+      expiresInHours: payload.expiresHours,
+      password: payload.password,
+    }),
   });
 }
 

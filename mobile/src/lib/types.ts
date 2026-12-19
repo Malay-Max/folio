@@ -114,21 +114,43 @@ export interface HomePayload {
   };
   insights: {
     configured: boolean;
-    verdictLabel: string;
-    verdictSummary: string;
-    overallScore: number;
-    pillars: {
-      progress: number;
-      performance: number;
-      retention: number;
-      consistency: number;
+    configuredFolders?: string[];
+    verdict: {
+      tier: string;
+      label: string;
+      headline: string;
+      summary: string;
+    };
+    progress: {
+      completedNotes: number;
+      startedNotes: number;
+      totalNotes: number;
+      completionPct: number;
+    };
+    performance: {
+      overallAccuracyPct: number;
+      accuracyDeltaPct: number | null;
+      totalAttempted: number;
+      quizzesTaken7d: number;
+    };
+    retention: {
+      masteredCount: number;
+      inReviewCount: number;
+      dueNowCount: number;
+      totalMistakes: number;
+      retentionPct: number;
+    };
+    consistency: {
+      activeDays7d: number;
+      streakDays: number;
     };
     focusAreas: Array<{
       repoSlug: string;
       path: string;
       title: string;
+      href?: string;
       reason: string;
-      scorePct: number | null;
+      detail: string;
     }>;
   };
   bookmarks: Array<{

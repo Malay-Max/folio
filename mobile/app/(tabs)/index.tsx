@@ -6,10 +6,10 @@ import {
   Text,
   View,
 } from "react-native";
-import { useRouter } from "expo-router";
+import { useFocusEffect, useRouter } from "expo-router";
 import { MaterialCommunityIcons } from "@expo/vector-icons";
 import { useApp } from "@/context/AppContext";
-import { fetchHome } from "@/lib/api";
+import { fetchHome, fetchLeaderboardApi } from "@/lib/api";
 import type { HomePayload } from "@/lib/types";
 import { AppHeader } from "@/components/ui/AppHeader";
 import { PipMascot } from "@/components/mascot/PipMascot";
@@ -33,12 +33,30 @@ export default function HomeScreen() {
   const router = useRouter();
   const { user } = useApp();
   const [data, setData] = useState<HomePayload | null>(null);
+  const [lb, setLb] = useState<{
+    optedIn: boolean;
+    weekRangeLabel?: string;
+    entries: Array<{
+      rank: number;
+      userId: string;
+      name: string;
+      isCurrentUser: boolean;
+      quizzesCompleted: number;
+      questionsAttempted: number;
+      accuracyPct: number;
+      topStreakWeeks: number;
+    }>;
+  } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
 
   const load = useCallback(async () => {
     try {
-      const res = await fetchHome();
+      const [res, lbRes] = await Promise.all([
+        fetchHome(),
+        fetchLeaderboardApi().catch(() => null),
+      ]);
       setData(res);
+      if (lbRes) setLb(lbRes);
     } catch {
       // ignore offline
     } finally {
@@ -46,17 +64,29 @@ export default function HomeScreen() {
     }
   }, []);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
+  useFocusEffect(
+    useCallback(() => {
+      void load();
+    }, [load])
+  );
 
   const greetingName = (data?.user.name || user?.name || "Scholar").split(" ")[0];
   const hero = data?.continueStudying;
   const liveTimer = data?.studySummary?.activeTimer;
+  const ins = data?.insights;
+  const verdictScore = ins?.configured
+    ? Math.round(
+        ((ins.progress?.completionPct ?? 0) +
+          (ins.performance?.overallAccuracyPct ?? 0) +
+          (ins.retention?.retentionPct ?? 0) +
+          Math.min(100, Math.round(((ins.consistency?.activeDays7d ?? 0) / 7) * 100))) /
+          4
+      )
+    : 0;
 
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.canvas }}>
-      <AppHeader title="PipFolio" />
+      <AppHeader title="Folio" />
 
       <ScrollView
         contentContainerStyle={styles.scroll}
@@ -284,62 +314,96 @@ export default function HomeScreen() {
         </StaggerCard>
 
         {/* Study Insights Verdict Preview */}
-        {data?.insights && (
+        {ins && (
           <SpringPressable onPress={() => router.push("/(tabs)/insights")}>
             <StaggerCard index={4} style={{ gap: 8 }}>
               <View style={styles.sectionHeader}>
                 <Text style={styles.sectionTitle}>Study Health Verdict</Text>
                 <Text style={styles.scoreBadge}>
-                  {data.insights.overallScore}%
+                  {ins.configured ? `${verdictScore}%` : "Setup"}
                 </Text>
               </View>
               <Text style={styles.verdictTitle}>
-                {data.insights.configured
-                  ? data.insights.verdictLabel
+                {ins.configured
+                  ? ins.verdict?.label || "Active"
                   : "Configure Study Scope"}
               </Text>
               <Text style={styles.emptyText}>
-                {data.insights.configured
-                  ? data.insights.verdictSummary
-                  : "Choose which folders to track in Preferences to compute your 4-pillar verdict."}
+                {ins.configured
+                  ? ins.verdict?.summary || ""
+                  : "Choose which folders to track in Settings to compute your 4-pillar verdict."}
               </Text>
             </StaggerCard>
           </SpringPressable>
         )}
 
-        {/* Quick Syllabus & Kindle Entry */}
-        <StaggerCard index={5} style={{ gap: 10 }}>
-          <View style={styles.quickGrid}>
+        {/* Weekly Study Leaderboard Preview */}
+        {lb && (
+          <SpringPressable onPress={() => router.push("/(tabs)/insights")}>
+            <StaggerCard index={5} style={{ gap: 8 }}>
+              <View style={styles.sectionHeader}>
+                <Text style={styles.sectionTitle}>Weekly Leaderboard</Text>
+                <Text style={styles.countMeta}>
+                  {lb.weekRangeLabel || "Mon–Sun"}
+                </Text>
+              </View>
+              {!lb.entries.length ? (
+                <Text style={styles.emptyText}>
+                  No entries this week yet. Tap to opt in and rank on quizzes!
+                </Text>
+              ) : (
+                lb.entries.slice(0, 5).map((entry) => (
+                  <View
+                    key={entry.userId}
+                    style={[
+                      styles.reviewRow,
+                      entry.isCurrentUser && {
+                        backgroundColor: COLORS.primarySoft,
+                        borderColor: COLORS.primary,
+                      },
+                    ]}
+                  >
+                    <Text style={[styles.countMeta, { color: COLORS.primaryDeep, width: 26 }]}>
+                      #{entry.rank}
+                    </Text>
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.reviewTitle} numberOfLines={1}>
+                        {entry.name}
+                        {entry.isCurrentUser ? " (You)" : ""}
+                        {entry.topStreakWeeks > 0 ? ` 🔥${entry.topStreakWeeks}w` : ""}
+                      </Text>
+                      <Text style={styles.reviewSub}>
+                        {entry.quizzesCompleted} quizzes • {entry.questionsAttempted} Qs
+                      </Text>
+                    </View>
+                    <Text style={[styles.scoreBadge, { color: COLORS.secondaryDeep }]}>
+                      {entry.accuracyPct}%
+                    </Text>
+                  </View>
+                ))
+              )}
+            </StaggerCard>
+          </SpringPressable>
+        )}
+
+        {/* Kindle Studio Quick Entry (only when enabled; Syllabus is already in bottom tab bar) */}
+        {data?.user.studySyncEnabled && (
+          <StaggerCard index={6} style={{ gap: 10 }}>
             <SpringPressable
-              onPress={() => router.push("/(tabs)/syllabus")}
-              style={[styles.quickBtn, { backgroundColor: COLORS.secondarySoft }]}
+              onPress={() => router.push("/kindle")}
+              style={[styles.quickBtn, { backgroundColor: COLORS.surfaceLow }]}
             >
               <MaterialCommunityIcons
-                name="compass-outline"
+                name="tablet-dashboard"
                 size={20}
-                color={COLORS.secondaryDeep}
+                color={COLORS.textPrimary}
               />
-              <Text style={[styles.quickBtnText, { color: COLORS.secondaryDeep }]}>
-                Syllabus Hub
+              <Text style={[styles.quickBtnText, { color: COLORS.textPrimary }]}>
+                Kindle Studio
               </Text>
             </SpringPressable>
-            {data?.user.studySyncEnabled && (
-              <SpringPressable
-                onPress={() => router.push("/kindle")}
-                style={[styles.quickBtn, { backgroundColor: COLORS.surfaceLow }]}
-              >
-                <MaterialCommunityIcons
-                  name="tablet-dashboard"
-                  size={20}
-                  color={COLORS.textPrimary}
-                />
-                <Text style={[styles.quickBtnText, { color: COLORS.textPrimary }]}>
-                  Kindle Studio
-                </Text>
-              </SpringPressable>
-            )}
-          </View>
-        </StaggerCard>
+          </StaggerCard>
+        )}
       </ScrollView>
     </View>
   );

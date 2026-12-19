@@ -73,6 +73,19 @@ export default function InsightsTabScreen() {
     void load();
   };
 
+  const overallScore = insights?.configured
+    ? Math.round(
+        (insights.progress.completionPct +
+          insights.performance.overallAccuracyPct +
+          insights.retention.retentionPct +
+          Math.min(100, Math.round((insights.consistency.activeDays7d / 7) * 100))) /
+          4
+      )
+    : 0;
+  const consistencyPct = insights?.configured
+    ? Math.min(100, Math.round((insights.consistency.activeDays7d / 7) * 100))
+    : 0;
+
   return (
     <View style={{ flex: 1, backgroundColor: COLORS.canvas }}>
       <AppHeader title="Study Insights" />
@@ -94,7 +107,7 @@ export default function InsightsTabScreen() {
         <StaggerCard index={0} style={{ gap: 14 }}>
           <View style={{ flexDirection: "row", alignItems: "center", gap: 14 }}>
             <AnimatedProgressRing
-              progressPct={insights?.overallScore ?? 0}
+              progressPct={overallScore}
               size={84}
               color={COLORS.secondary}
             />
@@ -102,13 +115,13 @@ export default function InsightsTabScreen() {
               <Text style={styles.tag}>EVALUATED WITHOUT TIMERS</Text>
               <Text style={styles.verdictTitle}>
                 {insights?.configured
-                  ? insights.verdictLabel
+                  ? insights.verdict?.label || "Ready"
                   : "Scope Not Configured"}
               </Text>
               <Text style={styles.verdictSub}>
                 {insights?.configured
-                  ? insights.verdictSummary
-                  : "Pick study folders in Preferences to generate your 4-pillar verdict."}
+                  ? insights.verdict?.summary || ""
+                  : "Pick study folders in Settings to generate your 4-pillar verdict."}
               </Text>
             </View>
           </View>
@@ -124,10 +137,10 @@ export default function InsightsTabScreen() {
             <View style={styles.pillarsGrid}>
               {(
                 [
-                  ["Progress", insights.pillars.progress, COLORS.primary],
-                  ["Performance", insights.pillars.performance, COLORS.secondary],
-                  ["Retention", insights.pillars.retention, COLORS.tertiary],
-                  ["Consistency", insights.pillars.consistency, COLORS.primaryDeep],
+                  ["Progress", insights.progress?.completionPct ?? 0, COLORS.primary],
+                  ["Performance", insights.performance?.overallAccuracyPct ?? 0, COLORS.secondary],
+                  ["Retention", insights.retention?.retentionPct ?? 0, COLORS.tertiary],
+                  ["Consistency", consistencyPct, COLORS.primaryDeep],
                 ] as const
               ).map(([label, val, barColor]) => (
                 <View key={label} style={styles.pillarBox}>
@@ -148,7 +161,7 @@ export default function InsightsTabScreen() {
             </View>
           )}
 
-          {insights?.focusAreas.length ? (
+          {insights?.focusAreas?.length ? (
             <View style={{ gap: 6, paddingTop: 6, borderTopWidth: 1, borderTopColor: COLORS.borderHairline }}>
               <Text style={styles.subHeading}>Top Focus Areas</Text>
               {insights.focusAreas.map((fa) => (
@@ -166,7 +179,7 @@ export default function InsightsTabScreen() {
                     <Text style={styles.focusTitle} numberOfLines={1}>
                       {fa.title}
                     </Text>
-                    <Text style={styles.focusSub}>{fa.reason}</Text>
+                    <Text style={styles.focusSub}>{fa.detail || fa.reason}</Text>
                   </View>
                   <MaterialCommunityIcons
                     name="chevron-right"
