@@ -15,6 +15,7 @@
     },
     "android": {
       "package": "com.folio.study",
+      "versionCode": 2,
       "adaptiveIcon": {
         "backgroundColor": "#FDF8F2",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -34,6 +35,12 @@
       "expo-secure-store",
       "expo-asset"
     ],
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/f9f18cb6-2b96-48a5-be00-d80c922adc3c"
+    },
     "extra": {
       "router": {
         "asyncRoutes": {
